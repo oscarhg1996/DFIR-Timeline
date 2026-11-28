@@ -1,0 +1,40 @@
+# Compiled binaries and build output
+*.exe
+*.dll
+*.so
+*.dylib
+/bin/
+/build/
+/dist/
+
+# Test output
+*.test
+*.cover
+coverage.out
+
+# Local application data
+/data/
+/incidents/
+/evidence/
+/reports/
+/backups/
+
+# Credentials and signing material
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Editor configuration
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.log
