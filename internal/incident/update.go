@@ -1,0 +1,95 @@
+package incident
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+// Update validates and persists an incident modification.
+//
+// The expected revision must match the authoritative
+// revision currently stored on disk.
+func (s *Store) Update(
+	directory string,
+	expectedRevision uint64,
+	input UpdateInput,
+) (Incident, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.closed {
+		return Incident{}, ErrStoreClosed
+	}
+
+	current, err := s.loadLocked(directory)
+
+	if err != nil {
+		return Incident{}, err
+	}
+
+	updated, err := prepareUpdate(
+		current,
+		expectedRevision,
+		input,
+		time.Now(),
+	)
+
+	if err != nil {
+		return Incident{}, err
+	}
+
+	// Do not write another revision when nothing changed.
+	if updated.Revision == current.Revision {
+		return current, nil
+	}
+
+	data, err := Encode(updated)
+
+	if err != nil {
+		return Incident{}, err
+	}
+
+	info, err := s.root.Lstat(directory)
+
+	if err != nil {
+		return Incident{}, err
+	}
+
+	if !info.IsDir() ||
+		info.Mode()&os.ModeSymlink != 0 {
+		return Incident{}, ErrInvalidIncidentDirectory
+	}
+
+	incidentRoot, err := s.root.OpenRoot(directory)
+
+	if err != nil {
+		return Incident{}, err
+	}
+
+	defer incidentRoot.Close()
+
+	if err := preserveRevision(
+		incidentRoot,
+		current,
+	); err != nil {
+		return Incident{}, fmt.Errorf(
+			"%w: %w",
+			ErrIncidentWriteFailed,
+			err,
+		)
+	}
+
+	if err := replaceIncident(
+		incidentRoot,
+		data,
+	); err != nil {
+		return Incident{}, fmt.Errorf(
+			"%w: %w",
+			ErrIncidentWriteFailed,
+			err,
+		)
+	}
+
+	return updated, nil
+}
