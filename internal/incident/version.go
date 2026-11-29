@@ -71,6 +71,24 @@ func (s *Store) UpdateVersioned(
 	expectedVersion string,
 	input UpdateInput,
 ) (VersionedIncident, RetentionResult, error) {
+	return s.UpdateVersionedWithApproval(
+		directory,
+		expectedRevision,
+		expectedVersion,
+		input,
+		false,
+	)
+}
+
+// UpdateVersionedWithApproval permits explicitly approved
+// metadata conflicts without bypassing version validation.
+func (s *Store) UpdateVersionedWithApproval(
+	directory string,
+	expectedRevision uint64,
+	expectedVersion string,
+	input UpdateInput,
+	allowDuplicate bool,
+) (VersionedIncident, RetentionResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -105,10 +123,11 @@ func (s *Store) UpdateVersioned(
 			ErrRecordVersionConflict
 	}
 
-	record, err := s.updateLocked(
+	record, err := s.updateWithDuplicateLocked(
 		directory,
 		expectedRevision,
 		input,
+		allowDuplicate,
 	)
 
 	if err != nil {

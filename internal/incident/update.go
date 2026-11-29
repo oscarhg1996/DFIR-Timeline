@@ -15,6 +15,17 @@ func (s *Store) updateLocked(
 	expectedRevision uint64,
 	input UpdateInput,
 ) (Incident, error) {
+	return s.updateWithDuplicateLocked(
+		directory, expectedRevision, input, false,
+	)
+}
+
+func (s *Store) updateWithDuplicateLocked(
+	directory string,
+	expectedRevision uint64,
+	input UpdateInput,
+	allowDuplicate bool,
+) (Incident, error) {
 
 	if s.closed {
 		return Incident{}, ErrStoreClosed
@@ -40,6 +51,14 @@ func (s *Store) updateLocked(
 	// Do not write another revision when nothing changed.
 	if updated.Revision == current.Revision {
 		return current, nil
+	}
+
+	if !allowDuplicate {
+		if err := s.checkUpdateDuplicatesLocked(
+			current, updated,
+		); err != nil {
+			return Incident{}, err
+		}
 	}
 
 	data, err := Encode(updated)
