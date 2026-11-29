@@ -36,8 +36,8 @@ func TestHealthEndpoint(t *testing.T) {
 	)
 
 	response := httptest.NewRecorder()
-
-	New().Handler.ServeHTTP(response, request)
+	request.Host = "127.0.0.1:12345"
+	New("127.0.0.1:12345").Handler.ServeHTTP(response, request)
 
 	if response.Code != http.StatusOK {
 		t.Errorf("unexpected status: %d", response.Code)

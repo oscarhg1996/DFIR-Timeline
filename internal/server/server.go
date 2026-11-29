@@ -13,13 +13,13 @@ func NewListener() (net.Listener, error) {
 }
 
 // New creates the initial application HTTP server.
-func New() *http.Server {
+func New(expectedHost string) *http.Server {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", healthHandler)
 
 	return &http.Server{
-		Handler:           mux,
+		Handler:           validateHost(expectedHost, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

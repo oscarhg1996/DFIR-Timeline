@@ -36,7 +36,7 @@ func run() error {
 	}
 	defer listener.Close()
 
-	httpServer := server.New()
+	httpServer := server.New(listener.Addr().String())
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
