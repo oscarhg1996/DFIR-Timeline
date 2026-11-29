@@ -17,6 +17,7 @@ func decodeIncidentRequest(
 	w http.ResponseWriter,
 	r *http.Request,
 	destination any,
+	allowedFields ...string,
 ) bool {
 	contentTypes := r.Header.Values("Content-Type")
 
@@ -87,7 +88,22 @@ func decodeIncidentRequest(
 		return false
 	}
 
-	for _, value := range fields {
+	allowed := make(map[string]bool, len(allowedFields))
+
+	for _, field := range allowedFields {
+		allowed[field] = true
+	}
+
+	for name, value := range fields {
+		if !allowed[name] {
+			writeIncidentError(
+				w, http.StatusBadRequest,
+				"invalid_request",
+				"Unknown incident request field",
+			)
+			return false
+		}
+
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			writeIncidentError(
 				w, http.StatusBadRequest,

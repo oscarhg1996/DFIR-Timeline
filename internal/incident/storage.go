@@ -95,6 +95,27 @@ func (s *Store) create(
 	record Incident,
 	allowDuplicate bool,
 ) (string, error) {
+	return s.createWithApproval(
+		record, allowDuplicate, "",
+	)
+}
+
+// CreateWithApproval validates a specific duplicate
+// conflict fingerprint before persisting an incident.
+func (s *Store) CreateWithApproval(
+	record Incident,
+	fingerprint string,
+) (string, error) {
+	return s.createWithApproval(
+		record, false, fingerprint,
+	)
+}
+
+func (s *Store) createWithApproval(
+	record Incident,
+	allowDuplicate bool,
+	fingerprint string,
+) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -137,13 +158,30 @@ func (s *Store) create(
 	if !allowDuplicate {
 		matches := FindDuplicates(record, records)
 
-		if len(matches) > 0 {
-			return "", &DuplicateError{
-				Matches: matches,
-				SuggestedTitle: SuggestDatedTitle(
-					record.Metadata.Title,
-					record.CreatedAt,
-				),
+		if len(matches) == 0 {
+			if fingerprint != "" {
+				return "", &DuplicateError{
+					Matches: matches,
+				}
+			}
+		} else {
+			expectedFingerprint, err := DuplicateFingerprint(
+				record, matches,
+			)
+
+			if err != nil {
+				return "", err
+			}
+
+			if fingerprint != expectedFingerprint {
+				return "", &DuplicateError{
+					Matches:     matches,
+					Fingerprint: expectedFingerprint,
+					SuggestedTitle: SuggestDatedTitle(
+						record.Metadata.Title,
+						record.CreatedAt,
+					),
+				}
 			}
 		}
 	}

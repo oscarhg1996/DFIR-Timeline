@@ -1,26 +1,31 @@
 package server
 
 import (
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 )
 
 type incidentCreateRequest struct {
-	Title           string            `json:"title"`
-	CaseNumber      string            `json:"case_number"`
-	Description     string            `json:"description"`
-	Severity        incident.Severity `json:"severity"`
-	DisplayTimezone string            `json:"display_timezone"`
+	ConfirmDuplicate    bool              `json:"confirm_duplicate,omitempty"`
+	ConflictFingerprint string            `json:"conflict_fingerprint,omitempty"`
+	Title               string            `json:"title"`
+	CaseNumber          string            `json:"case_number"`
+	Description         string            `json:"description"`
+	Severity            incident.Severity `json:"severity"`
+	DisplayTimezone     string            `json:"display_timezone"`
 }
 
 type incidentDuplicateResponse struct {
-	Code           string                    `json:"code"`
-	Message        string                    `json:"message"`
-	Matches        []incident.DuplicateMatch `json:"matches"`
-	SuggestedTitle string                    `json:"suggested_title,omitempty"`
+	ConflictFingerprint string                    `json:"conflict_fingerprint,omitempty"`
+	Code                string                    `json:"code"`
+	Message             string                    `json:"message"`
+	Matches             []incident.DuplicateMatch `json:"matches"`
+	SuggestedTitle      string                    `json:"suggested_title,omitempty"`
 }
 
 func createIncidentHandler(
@@ -52,8 +57,43 @@ func createIncidentHandler(
 
 		var request incidentCreateRequest
 
-		if !decodeIncidentRequest(w, r, &request) {
+		if !decodeIncidentRequest(
+			w, r, &request,
+			"title",
+			"case_number",
+			"description",
+			"severity",
+			"display_timezone",
+			"confirm_duplicate",
+			"conflict_fingerprint",
+		) {
 			return
+		}
+
+		if request.ConfirmDuplicate != (request.ConflictFingerprint != "") {
+			writeIncidentError(
+				w, http.StatusBadRequest,
+				"invalid_approval",
+				"Confirmation and conflict fingerprint must be supplied together",
+			)
+			return
+		}
+
+		if request.ConfirmDuplicate {
+			fingerprint := request.ConflictFingerprint
+
+			_, err := hex.DecodeString(fingerprint)
+
+			if len(fingerprint) != 64 ||
+				err != nil ||
+				fingerprint != strings.ToLower(fingerprint) {
+				writeIncidentError(
+					w, http.StatusBadRequest,
+					"invalid_approval",
+					"Invalid conflict fingerprint",
+				)
+				return
+			}
 		}
 
 		if profileStore == nil {
@@ -133,20 +173,32 @@ func createIncidentHandler(
 			return
 		}
 
-		_, err = store.Create(record)
+		_, err = store.CreateWithApproval(
+			record,
+			request.ConflictFingerprint,
+		)
 
 		var duplicate *incident.DuplicateError
 
 		switch {
 		case errors.As(err, &duplicate):
+			if len(duplicate.Matches) == 0 {
+				writeIncidentError(
+					w, http.StatusConflict,
+					"duplicate_conflict_changed",
+					"Duplicate conflicts changed. Review and submit again.",
+				)
+				return
+			}
 			writeIncidentJSON(
 				w,
 				http.StatusConflict,
 				incidentDuplicateResponse{
-					Code:           "duplicate_incident",
-					Message:        "Matching investigation already exists",
-					Matches:        duplicate.Matches,
-					SuggestedTitle: duplicate.SuggestedTitle,
+					Code:                "duplicate_incident",
+					Message:             "Matching investigation already exists",
+					Matches:             duplicate.Matches,
+					SuggestedTitle:      duplicate.SuggestedTitle,
+					ConflictFingerprint: duplicate.Fingerprint,
 				},
 			)
 
