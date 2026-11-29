@@ -68,9 +68,7 @@ func TestHostValidation(t *testing.T) {
 
 			response := httptest.NewRecorder()
 
-			request.Host = "127.0.0.1:12345"
-
-			New("127.0.0.1:12345").Handler.ServeHTTP(response, request)
+			New(expectedHost).Handler.ServeHTTP(response, request)
 
 			if response.Code != tc.expectedStatus {
 				t.Errorf(
