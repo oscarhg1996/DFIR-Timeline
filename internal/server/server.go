@@ -19,7 +19,10 @@ func New(expectedHost string) *http.Server {
 	mux.HandleFunc("GET /health", healthHandler)
 
 	return &http.Server{
-		Handler:           validateHost(expectedHost, mux),
+		Handler: validateHost(
+			expectedHost,
+			validateOrigin("http://"+expectedHost, mux),
+		),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
