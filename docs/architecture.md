@@ -484,3 +484,26 @@ The following require further implementation review:
 This document describes the proposed application architecture.
 
 No component shall be considered implemented, secure or validated solely because it is described in this document.
+## 20. Implemented Foundation Baseline
+
+The v0.1 application infrastructure has been implemented.
+
+The current application contains the browser, profile,
+server and strictjson packages. Frontend resources reside
+under internal/server/web and are embedded in the executable.
+
+The implemented startup sequence uses automatic browser
+authentication through a single-use launch credential.
+
+Application profiles are stored in platform-specific
+configuration directories.
+
+Exclusive cross-process data access and complete incident
+storage management remain pending.
+
+If browser launch fails, the current implementation requires
+application restart rather than exposing the launch credential
+through ordinary terminal output.
+
+See foundation-v0.1.md for implementation details,
+validation results and residual risks.

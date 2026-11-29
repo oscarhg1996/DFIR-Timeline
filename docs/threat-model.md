@@ -534,3 +534,100 @@ The threat model shall be reviewed when:
 - Public releases are prepared.
 
 All threats documented here remain open until their mitigations have been implemented and validated.
+## 11. Foundation-Specific Threat Additions
+
+### TM-017 - Session Credential Exposure
+
+Category: Spoofing, Information Disclosure
+
+Initial priority: High
+
+Threat:
+
+Launch or session credentials are exposed through browser
+storage, browser extensions, operating-system process
+instrumentation or unauthorized local observation.
+
+Implemented mitigations:
+
+- Cryptographically generated credentials.
+- Single-use launch credentials.
+- Short launch credential lifetime.
+- Separate session credentials.
+- Launch fragment removal.
+- Restricted session lifetime.
+- Session revocation during shutdown.
+- Restrictive browser resource and caching policies.
+
+Residual risks:
+
+Privileged local processes, browser extensions and
+operating-system instrumentation may observe credentials.
+
+Complete dynamic validation remains pending.
+
+### TM-018 - Local PIN Guessing and Profile Tampering
+
+Category: Spoofing, Tampering
+
+Initial priority: Medium
+
+Threat:
+
+An unauthorized party guesses an application PIN or
+modifies accessible local authentication records.
+
+Implemented mitigations:
+
+- Salted PBKDF2-HMAC-SHA256 hashing.
+- Constant-time hash comparison.
+- Current PIN verification before PIN modification.
+- Fresh salt generation following PIN modification.
+- Profile schema and authentication record validation.
+- Restricted profile API responses.
+
+Residual risks:
+
+The approved short PIN format and absence of intentional
+failed-attempt lockout do not provide strong resistance
+to guessing.
+
+Application restart intentionally permits automatic
+startup authentication.
+
+Operating-system permissions and filesystem protection
+remain necessary.
+
+Additional filesystem hardening remains pending.
+
+### TM-019 - Session and Profile Mutation Concurrency
+
+Category: Tampering, Spoofing
+
+Initial priority: Medium
+
+Threat:
+
+Concurrent recovery, profile mutation, session expiration
+or shutdown produces inconsistent authorization state.
+
+Implemented mitigations:
+
+- Mutex-protected session state.
+- Serialized profile Store operations.
+- Restricted concurrent session recovery.
+- Recovery eligibility revalidation.
+- Shutdown revocation.
+- Frontend credential comparison for applicable delayed
+  responses.
+
+Residual risks:
+
+The authorization check and completion of persistent
+mutations may occur at different times.
+
+Cross-process locking and additional concurrency
+validation remain pending.
+
+Threat register priorities remain preliminary and subject
+to further security assessment.

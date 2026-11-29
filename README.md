@@ -4,7 +4,30 @@ An offline-first digital forensics and incident response timeline application de
 
 ## Project Status
 
-Early development — not approved for production use.
+**Current milestone: v0.1.0 - Application Foundation**
+
+The application foundation has been implemented and tested
+on the primary Windows development platform.
+
+DFIR-Timeline remains under development and is not approved
+for production use.
+
+## Implemented Functionality
+
+- Standalone Go executable.
+- Embedded graphical application interface.
+- Loopback-only HTTP server.
+- Automatic browser launch and session authentication.
+- Session expiration and PIN-based recovery.
+- Persistent local investigator profiles.
+- Investigator settings and PIN management.
+- Automated backend and frontend testing.
+
+Incident management, timeline visualization, evidence
+management and reporting remain under development.
+
+See [Foundation Implementation Record](docs/foundation-v0.1.md)
+for validation results and known limitations.
 
 ## Objectives
 

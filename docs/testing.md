@@ -543,3 +543,25 @@ This document shall be updated when:
 - Public releases are prepared.
 
 All testing requirements remain pending until their associated tests have been implemented and executed.
+## 12. Foundation Validation Baseline
+
+The v0.1 foundation has received automated Go and JavaScript
+testing and manual Windows development validation.
+
+Frontend testing uses the Node.js built-in test runner and
+simulated browser interfaces.
+
+Development-only tooling is not an application runtime
+dependency.
+
+Network listener tests shall not bind wildcard or non-loopback
+addresses without explicit approval.
+
+Testing shall not require firewall exceptions or administrator
+privileges during normal development workflows.
+
+Temporary build overlays may be used to test shortened
+session timeouts without changing production source code.
+
+See foundation-v0.1.md for recorded validation results
+and outstanding limitations.

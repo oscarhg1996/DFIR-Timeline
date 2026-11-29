@@ -339,3 +339,43 @@ Requirements may be added or modified throughout development.
 Each change should be reviewed for its functional value, security implications, implementation complexity, and testing requirements.
 
 A documented requirement does not indicate that the corresponding functionality has been implemented or validated.
+## 8. Investigator Profile and Session Requirements
+
+### FR-015 - Investigator Profile Management
+
+- Support a single local investigator profile.
+- Require investigator first and last name.
+- Allow investigator names to be modified.
+- Make investigator information available for future
+  investigation reports and presentations.
+- Preserve local profile configuration across restarts.
+- Do not require an external identity provider.
+
+### FR-016 - Application Session Management
+
+- Automatically authenticate application startup.
+- Expire inactive sessions after 60 minutes.
+- Enforce a 24-hour absolute session lifetime.
+- Do not extend session lifetime through passive monitoring.
+- Require the application PIN for eligible expired-session
+  recovery.
+- Revoke session authorization during application shutdown.
+- Prevent expired sessions from performing new authorized
+  application operations.
+
+### FR-017 - Application PIN Management
+
+- Accept 4 to 12 ASCII digits.
+- Support leading-zero PINs.
+- Never intentionally persist plaintext PINs.
+- Store a salted derived authentication hash.
+- Require the current PIN before changing the PIN.
+- Generate a new random salt during PIN changes.
+- Preserve the current authenticated session after PIN change.
+- Do not impose an intentional failed-PIN lockout period.
+
+The PIN provides local workspace privacy and is not intended
+to establish strong identity assurance or protect files from
+authorized operating-system users.
+
+See foundation-v0.1.md for current implementation status.
