@@ -91,7 +91,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 			response := httptest.NewRecorder()
 
-			New(expectedHost).Handler.ServeHTTP(
+			newTestHTTPServer(t, expectedHost).Handler.ServeHTTP(
 				response,
 				request,
 			)

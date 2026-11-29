@@ -68,7 +68,7 @@ func TestHostValidation(t *testing.T) {
 
 			response := httptest.NewRecorder()
 
-			New(expectedHost).Handler.ServeHTTP(response, request)
+			newTestHTTPServer(t, expectedHost).Handler.ServeHTTP(response, request)
 
 			if response.Code != tc.expectedStatus {
 				t.Errorf(
@@ -199,7 +199,7 @@ func TestOriginValidation(t *testing.T) {
 
 			response := httptest.NewRecorder()
 
-			New(expectedHost).Handler.ServeHTTP(
+			newTestHTTPServer(t, expectedHost).Handler.ServeHTTP(
 				response,
 				request,
 			)

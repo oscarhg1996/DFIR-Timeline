@@ -11,15 +11,6 @@ func NewListener() (net.Listener, error) {
 	return net.Listen("tcp4", "127.0.0.1:0")
 }
 
-// New creates the basic application HTTP server.
-func New(expectedHost string) *http.Server {
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /health", healthHandler)
-
-	return newHTTPServer(expectedHost, mux)
-}
-
 // newSessionServer creates an HTTP server with
 // session exchange and protected endpoints.
 func newSessionServer(
