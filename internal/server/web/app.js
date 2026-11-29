@@ -19,6 +19,61 @@
 
     let sessionToken = null;
 
+    const SESSION_CHECK_INTERVAL = 30000;
+
+    let sessionMonitor = null;
+
+    function stopSessionMonitoring() {
+        if (sessionMonitor !== null) {
+            window.clearTimeout(sessionMonitor);
+            sessionMonitor = null;
+        }
+    }
+
+    function startSessionMonitoring() {
+        stopSessionMonitoring();
+
+        if (sessionToken === null) {
+            return;
+        }
+
+        sessionMonitor = window.setTimeout(
+            monitorSession,
+            SESSION_CHECK_INTERVAL
+        );
+    }
+
+    async function monitorSession() {
+        sessionMonitor = null;
+
+        if (sessionToken === null) {
+            return;
+        }
+
+        const monitoredToken = sessionToken;
+
+        let verified = false;
+
+        try {
+            verified = await verifySession();
+        } catch {
+            verified = false;
+        }
+
+        if (sessionToken !== monitoredToken) {
+            return;
+        }
+
+        if (!verified) {
+            lockWorkspace(
+                "Session expired or unavailable. Restart the application to authenticate."
+            );
+            return;
+        }
+
+        startSessionMonitoring();
+    }
+
     function clearStoredSession() {
         try {
             window.sessionStorage.removeItem(
@@ -70,6 +125,7 @@
     }
 
     function lockWorkspace(message) {
+        stopSessionMonitoring();
         clearStoredSession();
         sessionToken = null;
 
@@ -90,6 +146,8 @@
 
         sessionStatus.classList.add("authenticated");
         notice.classList.add("authenticated");
+
+        startSessionMonitoring();
     }
 
     function isValidCredential(value) {

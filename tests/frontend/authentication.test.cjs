@@ -214,7 +214,25 @@ async function runFrontend(options = {}) {
         }
     };
 
+    const scheduledTimers = new Map();
+    let nextTimerId = 1;
+
     const window = {
+        setTimeout(callback, delay) {
+            const id = nextTimerId++;
+
+            scheduledTimers.set(id, {
+                callback,
+                delay
+            });
+
+            return id;
+        },
+
+        clearTimeout(id) {
+            scheduledTimers.delete(id);
+        },
+
         location,
         localStorage,
         sessionStorage,
@@ -318,7 +336,35 @@ async function runFrontend(options = {}) {
         historyCalls,
         location,
         sessionOperations,
-        sessionEntries: Object.fromEntries(sessionEntries)
+        get sessionEntries() {
+            return Object.fromEntries(sessionEntries);
+        },
+
+        queueResponse(response) {
+            responses.push(response);
+        },
+
+        pendingTimers() {
+            return Array.from(
+                scheduledTimers.values(),
+                timer => timer.delay
+            );
+        },
+
+        runNextTimer() {
+            assert.equal(
+                scheduledTimers.size,
+                1,
+                "Expected exactly one scheduled timer"
+            );
+
+            const [id, timer] =
+                scheduledTimers.entries().next().value;
+
+            scheduledTimers.delete(id);
+
+            return Promise.resolve(timer.callback());
+        }
     };
 }
 
@@ -942,4 +988,231 @@ async () => {
     assertLocked(result);
     assert.equal(result.requests.length, 0);
     assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Successful authentication starts session monitoring",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+    assert.deepEqual(result.pendingTimers(), [30000]);
+    assert.equal(result.requests.length, 2);
+});
+
+test("Failed authentication does not start monitoring",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Restored session starts monitoring",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(200, {
+                authenticated: true
+            })
+        ]
+    });
+
+    assertUnlocked(result);
+    assert.deepEqual(result.pendingTimers(), [30000]);
+});
+
+test("Passive monitoring continues while session is valid",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    for (let check = 0; check < 10; check++) {
+        result.queueResponse(
+            createResponse(200, {
+                authenticated: true
+            })
+        );
+
+        await result.runNextTimer();
+
+        assertUnlocked(result);
+
+        assert.deepEqual(
+            result.pendingTimers(),
+            [30000]
+        );
+    }
+
+    assert.equal(result.requests.length, 12);
+
+    for (const request of result.requests.slice(2)) {
+        assert.equal(
+            request.url,
+            "/api/session/status"
+        );
+
+        assert.equal(request.options.method, "GET");
+
+        assert.equal(
+            request.options.headers.Authorization,
+            "Bearer " + sessionToken
+        );
+
+        assert.equal(request.options.mode, "same-origin");
+        assert.equal(request.options.redirect, "error");
+        assert.equal(request.options.cache, "no-store");
+        assert.equal(request.options.credentials, "omit");
+    }
+});
+
+test("Expired session locks workspace and stops monitoring",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        createResponse(401, {})
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+
+    assert.match(
+        result.applicationStatus.textContent,
+        /Session expired or unavailable/
+    );
+});
+
+test("Backend error locks authenticated workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        createResponse(500, {})
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Monitoring network failure locks workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        new Error("Simulated backend connection failure")
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Malformed monitoring response locks workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        createResponse(200, {
+            authenticated: "true"
+        })
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Monitoring does not overlap pending verification requests",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    let completeResponse;
+
+    const pendingResponse = new Promise(resolve => {
+        completeResponse = resolve;
+    });
+
+    result.queueResponse(pendingResponse);
+
+    const pendingCheck = result.runNextTimer();
+
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.equal(result.requests.length, 3);
+
+    completeResponse(
+        createResponse(200, {
+            authenticated: true
+        })
+    );
+
+    await pendingCheck;
+
+    assertUnlocked(result);
+    assert.deepEqual(result.pendingTimers(), [30000]);
+    assert.equal(result.requests.length, 3);
+});
+
+test("Storage removal failure does not prevent expiration locking",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        storageRemovalFailure: true,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    result.queueResponse(
+        createResponse(401, {})
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.pendingTimers(), []);
+
+    // Browser storage cleanup failed, but the workspace
+    // must remain locked after backend rejection.
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
 });

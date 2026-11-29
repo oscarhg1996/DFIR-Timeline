@@ -84,6 +84,21 @@ func (s *sessionManager) exchangeLaunchToken(
 func (s *sessionManager) validateSession(
 	supplied string,
 ) bool {
+	return s.validateSessionWithActivity(supplied, true)
+}
+
+// verifySession validates a session without extending
+// its inactivity deadline.
+func (s *sessionManager) verifySession(
+	supplied string,
+) bool {
+	return s.validateSessionWithActivity(supplied, false)
+}
+
+func (s *sessionManager) validateSessionWithActivity(
+	supplied string,
+	recordActivity bool,
+) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -109,7 +124,9 @@ func (s *sessionManager) validateSession(
 		return false
 	}
 
-	s.sessionLastUsed = now
+	if recordActivity {
+		s.sessionLastUsed = now
+	}
 
 	return true
 }

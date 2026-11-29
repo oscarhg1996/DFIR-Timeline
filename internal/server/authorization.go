@@ -39,17 +39,39 @@ func extractBearerToken(r *http.Request) (string, bool) {
 	return token, true
 }
 
-// requireSession prevents unauthorized requests from
-// reaching protected application handlers.
+// requireSession authorizes requests and records activity.
 func requireSession(
 	manager *sessionManager,
+	next http.Handler,
+) http.Handler {
+	return authorizeSession(
+		manager.validateSession,
+		next,
+	)
+}
+
+// requirePassiveSession authorizes requests without
+// extending the session inactivity deadline.
+func requirePassiveSession(
+	manager *sessionManager,
+	next http.Handler,
+) http.Handler {
+	return authorizeSession(
+		manager.verifySession,
+		next,
+	)
+}
+
+// authorizeSession applies shared Bearer authentication.
+func authorizeSession(
+	validate func(string) bool,
 	next http.Handler,
 ) http.Handler {
 	return http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			token, valid := extractBearerToken(r)
 
-			if !valid || !manager.validateSession(token) {
+			if !valid || !validate(token) {
 				w.Header().Set(
 					"WWW-Authenticate",
 					`Bearer realm="DFIR-Timeline"`,

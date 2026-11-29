@@ -33,7 +33,7 @@ func newSessionServer(
 
 	mux.Handle(
 		"GET /api/session/status",
-		requireSession(
+		requirePassiveSession(
 			manager,
 			http.HandlerFunc(sessionStatusHandler),
 		),
