@@ -119,7 +119,13 @@ async function runFrontend(options = {}) {
             "profile-error",
             "profile-submit",
             "investigator-workspace",
-            "investigator-name"
+            "investigator-name",
+            "session-unlock",
+            "unlock-form",
+            "unlock-pin",
+            "unlock-show-pin",
+            "unlock-error",
+            "unlock-submit"
         ].map(id => [id, createElement()])
     );
 
@@ -441,6 +447,13 @@ async function runFrontend(options = {}) {
             profileElements["confirm-pin"].value = confirmPIN;
 
             await profileElements["profile-form"]
+                .dispatch("submit");
+        },
+
+        async submitUnlock(pin) {
+            profileElements["unlock-pin"].value = pin;
+
+            await profileElements["unlock-form"]
                 .dispatch("submit");
         },
 
@@ -2216,4 +2229,532 @@ async () => {
     await pending;
 
     assertUnlocked(result);
+});
+
+const recoveredSessionToken = Buffer.alloc(32, 7)
+    .toString("base64url");
+
+async function runExpiredWorkspace() {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    return result;
+}
+
+function queueSuccessfulRecovery(result) {
+    result.queueResponse(
+        createResponse(200, {
+            session_token: recoveredSessionToken
+        })
+    );
+
+    result.queueResponse(
+        createResponse(200, {
+            authenticated: true
+        })
+    );
+
+    result.queueResponse(
+        configuredProfileResponse()
+    );
+}
+
+test("Session expiration displays PIN recovery form",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Unauthenticated launch does not display PIN recovery",
+async () => {
+    const result = await runFrontend();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+});
+
+test("Backend network failure does not display PIN recovery",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        new Error("Synthetic backend failure")
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+});
+
+test("Backend HTTP 500 does not display PIN recovery",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(500, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+});
+
+test("Invalid recovery PIN is rejected before transmission",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitUnlock("123");
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.match(
+        result.profileElements["unlock-error"].textContent,
+        /4 to 12 digits/
+    );
+
+    assert.equal(
+        result.profileElements["unlock-pin"].value,
+        ""
+    );
+});
+
+test("Incorrect recovery PIN allows immediate retry",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitUnlock("1111");
+
+    assertLocked(result);
+
+    assert.match(
+        result.profileElements["unlock-error"].textContent,
+        /PIN rejected/
+    );
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+});
+
+test("Successful PIN recovery replaces session credential",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+
+    assert.deepEqual(result.sessionEntries, {
+        [SESSION_KEY]: recoveredSessionToken
+    });
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.deepEqual(
+        result.pendingTimers(),
+        [30000]
+    );
+
+    assert.equal(
+        result.registeredEvents().length,
+        4
+    );
+});
+
+test("PIN recovery uses restricted HTTP request options",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    const request = result.requests.find(
+        item => item.url === "/api/session/unlock"
+    );
+
+    assert.ok(request);
+
+    assert.equal(request.options.method, "POST");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+    assert.equal(
+        request.options.referrerPolicy,
+        "no-referrer"
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        undefined
+    );
+
+    assert.equal(
+        request.options.headers["Content-Type"],
+        "application/json"
+    );
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        { pin: "0042" }
+    );
+
+    assert.equal(
+        result.profileElements["unlock-pin"].value,
+        ""
+    );
+});
+
+test("Recovered credential is verified before profile access",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    const requests = result.requests.slice(-3);
+
+    assert.deepEqual(
+        requests.map(request => request.url),
+        [
+            "/api/session/unlock",
+            "/api/session/status",
+            "/api/profile"
+        ]
+    );
+
+    for (const request of requests.slice(1)) {
+        assert.equal(
+            request.options.headers.Authorization,
+            "Bearer " + recoveredSessionToken
+        );
+    }
+});
+
+test("Malformed recovery credential remains locked",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            session_token: "invalid"
+        })
+    );
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Unverified recovered credential is never stored",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            session_token: recoveredSessionToken
+        })
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Recovered session requires successful profile retrieval",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            session_token: recoveredSessionToken
+        })
+    );
+
+    result.queueResponse(
+        createResponse(200, {
+            authenticated: true
+        })
+    );
+
+    result.queueResponse(createResponse(500, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Recovery conflict requires application restart",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(createResponse(409, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+
+    assert.match(
+        result.applicationStatus.textContent,
+        /Restart the application/
+    );
+});
+
+test("Busy recovery permits immediate retry",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(createResponse(503, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+});
+
+test("Network failure during recovery keeps workspace locked",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        new Error("Synthetic recovery network failure")
+    );
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Concurrent PIN submissions cannot overlap",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const requestCount = result.requests.length;
+
+    const pending = result.submitUnlock("0042");
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        true
+    );
+
+    await result.submitUnlock("0042");
+
+    assert.equal(
+        result.requests.length,
+        requestCount + 1
+    );
+
+    completeResponse(createResponse(401, {}));
+
+    await pending;
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+});
+
+test("Recovery PIN visibility can be toggled",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    const checkbox =
+        result.profileElements["unlock-show-pin"];
+
+    checkbox.checked = true;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["unlock-pin"].type,
+        "text"
+    );
+
+    checkbox.checked = false;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["unlock-pin"].type,
+        "password"
+    );
+});
+
+test("Activity rejection displays recovery form",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.dispatchActivity("pointerdown");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Late activity rejection cannot invalidate recovered session",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    let completeActivity;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeActivity = resolve;
+        })
+    );
+
+    const pending = result.dispatchActivity("pointerdown");
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+
+    completeActivity(createResponse(401, {}));
+
+    await pending;
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        recoveredSessionToken
+    );
 });

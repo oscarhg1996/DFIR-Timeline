@@ -32,6 +32,57 @@
                 analyzing and presenting incident timelines.
             </p>
 
+            <section id="session-unlock" hidden
+                     aria-labelledby="unlock-title">
+
+                <h3 id="unlock-title">
+                    Unlock your workspace
+                </h3>
+
+                <p class="muted">
+                    Your investigation session has expired.
+                    Enter your application PIN to continue.
+                </p>
+
+                <form id="unlock-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-field">
+                        <label for="unlock-pin">
+                            Application PIN
+                        </label>
+
+                        <input id="unlock-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="off"
+                               required>
+                    </div>
+
+                    <label class="checkbox-field">
+                        <input id="unlock-show-pin"
+                               type="checkbox">
+                        Show PIN
+                    </label>
+
+                    <p id="unlock-error"
+                       class="form-error"
+                       role="alert"
+                       hidden></p>
+
+                    <button id="unlock-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Unlock Workspace
+                    </button>
+                </form>
+            </section>
+
             <section id="profile-setup" hidden
                  aria-labelledby="profile-setup-title">
 

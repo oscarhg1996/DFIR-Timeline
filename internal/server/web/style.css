@@ -243,3 +243,14 @@ h2 {
         grid-template-columns: 1fr;
     }
 }
+
+#session-unlock {
+    margin-top: 1.75rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+}
+
+#session-unlock h3 {
+    margin-top: 0;
+    color: var(--warning);
+}
