@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>DFIR-Timeline</title>
+
+    <link rel="stylesheet" href="/assets/style.css">
+    <script src="/assets/app.js" defer></script>
+</head>
+<body>
+    <header class="app-header">
+        <div>
+            <h1>DFIR-Timeline</h1>
+            <p class="subtitle">Digital Forensics and Incident Response</p>
+        </div>
+
+        <span id="session-status" class="session-status" role="status">
+            Not authenticated
+        </span>
+    </header>
+
+    <main class="workspace">
+        <section class="panel" aria-labelledby="workspace-title">
+            <p class="eyebrow">Investigation workspace</p>
+
+            <h2 id="workspace-title">Welcome to DFIR-Timeline</h2>
+
+            <p>
+                An offline-first application for constructing,
+                analyzing and presenting incident timelines.
+            </p>
+
+            <div class="notice" role="status">
+                <h3>Workspace locked</h3>
+
+                <p id="application-status">
+                    Initializing application interface...
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <footer class="app-footer">
+        <span>DFIR-Timeline</span>
+        <span>Local investigation workspace</span>
+    </footer>
+</body>
+</html>

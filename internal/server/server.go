@@ -12,12 +12,14 @@ func NewListener() (net.Listener, error) {
 }
 
 // newSessionServer creates an HTTP server with
-// session exchange and protected endpoints.
+// frontend assets, session exchange and protected endpoints.
 func newSessionServer(
 	expectedHost string,
 	manager *sessionManager,
 ) *http.Server {
 	mux := http.NewServeMux()
+
+	registerWebRoutes(mux)
 
 	mux.HandleFunc("GET /health", healthHandler)
 

@@ -1,0 +1,68 @@
+package server
+
+import (
+	"embed"
+	"log"
+	"net/http"
+)
+
+// Embed only explicitly approved frontend assets.
+//
+//go:embed web/index.html web/style.css web/app.js
+var webAssets embed.FS
+
+// registerWebRoutes registers the public application
+// shell and its static frontend resources.
+func registerWebRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(
+		"GET /{$}",
+		embeddedAssetHandler(
+			"web/index.html",
+			"text/html; charset=utf-8",
+		),
+	)
+
+	mux.HandleFunc(
+		"GET /assets/style.css",
+		embeddedAssetHandler(
+			"web/style.css",
+			"text/css; charset=utf-8",
+		),
+	)
+
+	mux.HandleFunc(
+		"GET /assets/app.js",
+		embeddedAssetHandler(
+			"web/app.js",
+			"text/javascript; charset=utf-8",
+		),
+	)
+}
+
+// embeddedAssetHandler serves a fixed embedded resource.
+// Request paths are never used to construct file paths.
+func embeddedAssetHandler(
+	path string,
+	contentType string,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		content, err := webAssets.ReadFile(path)
+		if err != nil {
+			log.Print("embedded asset read failed")
+
+			http.Error(
+				w,
+				"Internal Server Error",
+				http.StatusInternalServerError,
+			)
+			return
+		}
+
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(http.StatusOK)
+
+		if _, err := w.Write(content); err != nil {
+			log.Print("embedded asset response write failed")
+		}
+	}
+}
