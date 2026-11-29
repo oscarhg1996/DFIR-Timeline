@@ -15,9 +15,62 @@
 
     const notice = document.querySelector(".notice");
 
+    const SESSION_STORAGE_KEY = "dfir-timeline.session-token";
+
     let sessionToken = null;
 
+    function clearStoredSession() {
+        try {
+            window.sessionStorage.removeItem(
+                SESSION_STORAGE_KEY
+            );
+
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function readStoredSession() {
+        try {
+            const token = window.sessionStorage.getItem(
+                SESSION_STORAGE_KEY
+            );
+
+            if (token === null) {
+                return null;
+            }
+
+            if (!isValidCredential(token)) {
+                clearStoredSession();
+                return null;
+            }
+
+            return token;
+        } catch {
+            return null;
+        }
+    }
+
+    function storeSession(token) {
+        if (!isValidCredential(token)) {
+            return false;
+        }
+
+        try {
+            window.sessionStorage.setItem(
+                SESSION_STORAGE_KEY,
+                token
+            );
+
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     function lockWorkspace(message) {
+        clearStoredSession();
         sessionToken = null;
 
         sessionStatus.textContent = "Not authenticated";
@@ -45,6 +98,62 @@
             /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value);
     }
 
+    async function verifySession() {
+        const response = await fetch(
+            "/api/session/status",
+            {
+                method: "GET",
+                mode: "same-origin",
+                credentials: "omit",
+                cache: "no-store",
+                redirect: "error",
+                referrerPolicy: "no-referrer",
+                signal: AbortSignal.timeout(10000),
+                headers: {
+                    "Authorization": "Bearer " + sessionToken
+                }
+            }
+        );
+
+        if (response.status !== 200) {
+            return false;
+        }
+
+        const status = await response.json();
+
+        return !!status && status.authenticated === true;
+    }
+
+    async function restoreSession() {
+        sessionToken = readStoredSession();
+
+        if (sessionToken === null) {
+            lockWorkspace(
+                "Session authentication is required. Restart the application to authenticate."
+            );
+            return;
+        }
+
+        applicationStatus.textContent =
+            "Verifying existing session...";
+
+        try {
+            if (!await verifySession()) {
+                lockWorkspace(
+                    "Session expired or invalid. Restart the application."
+                );
+                return;
+            }
+
+            unlockWorkspace();
+
+        } catch {
+            lockWorkspace(
+                "Unable to verify existing session. Restart the application."
+            );
+        }
+    }
+
     async function authenticate() {
         let fragment = window.location.hash;
 
@@ -65,11 +174,11 @@
         }
 
         if (fragment === "") {
-            lockWorkspace(
-                "Session authentication is required. Restart the application to authenticate."
-            );
+            await restoreSession();
             return;
         }
+
+        clearStoredSession();
 
         const prefix = "#launch_token=";
 
@@ -133,37 +242,21 @@
             sessionToken = exchange.session_token;
             exchange.session_token = null;
 
-            const statusResponse = await fetch(
-                "/api/session/status",
-                {
-                    method: "GET",
-                    mode: "same-origin",
-                    credentials: "omit",
-                    cache: "no-store",
-                    redirect: "error",
-                    referrerPolicy: "no-referrer",
-                    signal: AbortSignal.timeout(10000),
-                    headers: {
-                        "Authorization": "Bearer " + sessionToken
-                    }
-                }
-            );
-
-            if (statusResponse.status !== 200) {
+            if (!await verifySession()) {
                 lockWorkspace(
                     "Session verification failed. Restart the application."
                 );
                 return;
             }
 
-            const status = await statusResponse.json();
-
-            if (!status || status.authenticated !== true) {
-                lockWorkspace("Session could not be verified.");
-                return;
-            }
+            const stored = storeSession(sessionToken);
 
             unlockWorkspace();
+
+            if (!stored) {
+                applicationStatus.textContent =
+                    "Authenticated. Session recovery is unavailable because browser storage could not be written.";
+            }
 
         } catch {
             lockWorkspace(

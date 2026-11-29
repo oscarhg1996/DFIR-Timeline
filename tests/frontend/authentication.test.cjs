@@ -115,7 +115,60 @@ async function runFrontend(options = {}) {
     }
 
     const localStorage = forbiddenStorage("localStorage");
-    const sessionStorage = forbiddenStorage("sessionStorage");
+    const storageKey = "dfir-timeline.session-token";
+    const sessionEntries = new Map(
+        Object.entries(options.sessionEntries ?? {})
+    );
+
+    const sessionOperations = [];
+
+    const sessionStorage = {
+        getItem(key) {
+            assert.equal(key, storageKey);
+
+            sessionOperations.push({
+                operation: "get",
+                key
+            });
+
+            if (options.storageReadFailure) {
+                throw new Error("Storage read failure");
+            }
+
+            return sessionEntries.get(key) ?? null;
+        },
+
+        setItem(key, value) {
+            assert.equal(key, storageKey);
+
+            sessionOperations.push({
+                operation: "set",
+                key,
+                value
+            });
+
+            if (options.storageWriteFailure) {
+                throw new Error("Storage write failure");
+            }
+
+            sessionEntries.set(key, String(value));
+        },
+
+        removeItem(key) {
+            assert.equal(key, storageKey);
+
+            sessionOperations.push({
+                operation: "remove",
+                key
+            });
+
+            if (options.storageRemovalFailure) {
+                throw new Error("Storage removal failure");
+            }
+
+            sessionEntries.delete(key);
+        }
+    };
 
     const document = {
         getElementById(id) {
@@ -263,7 +316,9 @@ async function runFrontend(options = {}) {
         notice,
         requests,
         historyCalls,
-        location
+        location,
+        sessionOperations,
+        sessionEntries: Object.fromEntries(sessionEntries)
     };
 }
 
@@ -645,3 +700,246 @@ async () => {
     assert.equal(refreshed.requests.length, 0);
 });
 
+const SESSION_KEY = "dfir-timeline.session-token";
+
+test("Verified session credential is stored",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    assert.deepEqual(result.sessionEntries, {
+        [SESSION_KEY]: sessionToken
+    });
+
+    const writes = result.sessionOperations.filter(
+        entry => entry.operation === "set"
+    );
+
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].value, sessionToken);
+    assert.notEqual(writes[0].value, launchToken);
+});
+
+test("Refresh restores a previously verified session",
+async () => {
+    const first = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(first);
+
+    const refreshed = await runFrontend({
+        fragment: "",
+        sessionEntries: first.sessionEntries,
+        responses: [
+            createResponse(200, {
+                authenticated: true
+            })
+        ]
+    });
+
+    assertUnlocked(refreshed);
+
+    assert.equal(refreshed.requests.length, 1);
+
+    const request = refreshed.requests[0];
+
+    assert.equal(request.url, "/api/session/status");
+    assert.equal(request.options.method, "GET");
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(
+        request.workspaceAtRequest,
+        "Workspace locked"
+    );
+
+    assert.equal(
+        refreshed.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
+});
+
+test("Malformed stored credential is removed",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: "invalid"
+        }
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Expired stored session is removed",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 1);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Invalid restored session response is rejected",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(200, {
+                authenticated: false
+            })
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Unavailable backend prevents session recovery",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            new Error("Simulated backend unavailable")
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Storage read failure keeps workspace locked",
+async () => {
+    const result = await runFrontend({
+        storageReadFailure: true,
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        }
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+});
+
+test("Storage write failure permits verified memory-only session",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        storageWriteFailure: true,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+
+    assert.match(
+        result.applicationStatus.textContent,
+        /Session recovery is unavailable/
+    );
+});
+
+test("Storage removal failure cannot unlock rejected session",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        storageRemovalFailure: true,
+        responses: [
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
+
+    assert.equal(result.requests.length, 1);
+});
+
+test("Unverified exchange credential is never stored",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [
+            createResponse(200, {
+                session_token: sessionToken
+            }),
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+
+    assert.equal(
+        result.sessionOperations.filter(
+            entry => entry.operation === "set"
+        ).length,
+        0
+    );
+});
+
+test("New launch discards previously stored credential",
+async () => {
+    const previousToken = Buffer.alloc(32, 3)
+        .toString("base64url");
+
+    const result = await runFrontend({
+        fragment: validFragment,
+        sessionEntries: {
+            [SESSION_KEY]: previousToken
+        },
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
+
+    assert.equal(
+        result.sessionOperations[0].operation,
+        "remove"
+    );
+});
+
+test("Invalid launch fragment cannot fall back to stored session",
+async () => {
+    const result = await runFrontend({
+        fragment: "#launch_token=invalid",
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        }
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+    assert.deepEqual(result.sessionEntries, {});
+});
