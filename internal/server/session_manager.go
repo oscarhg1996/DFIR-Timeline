@@ -17,7 +17,9 @@ var errInvalidLaunchToken = errors.New("invalid or expired launch token")
 // sessionManager manages one application instance's
 // launch credential and authorized session.
 type sessionManager struct {
-	mu sync.Mutex
+	mu         sync.Mutex
+	recoveryMu sync.Mutex
+	closed     bool
 
 	launchToken     string
 	launchExpiresAt time.Time
@@ -55,7 +57,7 @@ func (s *sessionManager) exchangeLaunchToken(
 
 	now := s.now()
 
-	if !now.Before(s.launchExpiresAt) {
+	if s.closed || !now.Before(s.launchExpiresAt) {
 		s.launchToken = ""
 		return "", errInvalidLaunchToken
 	}
@@ -104,7 +106,7 @@ func (s *sessionManager) validateSessionWithActivity(
 
 	now := s.now()
 
-	if s.sessionToken == "" {
+	if s.closed || s.sessionToken == "" {
 		return false
 	}
 
@@ -135,6 +137,21 @@ func (s *sessionManager) validateSessionWithActivity(
 func (s *sessionManager) revokeSession() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.launchToken = ""
+	s.launchExpiresAt = time.Time{}
+
+	s.sessionToken = ""
+	s.sessionCreatedAt = time.Time{}
+	s.sessionLastUsed = time.Time{}
+}
+
+// shutdown permanently disables new session issuance.
+func (s *sessionManager) shutdown() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.closed = true
 
 	s.launchToken = ""
 	s.launchExpiresAt = time.Time{}

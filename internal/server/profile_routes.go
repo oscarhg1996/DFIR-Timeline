@@ -12,6 +12,15 @@ func registerProfileRoutes(
 	store *profile.Store,
 	expectedOrigin string,
 ) {
+	mux.HandleFunc(
+		"POST /api/session/unlock",
+		sessionUnlockHandler(
+			manager,
+			store,
+			expectedOrigin,
+		),
+	)
+
 	mux.Handle(
 		"GET /api/profile",
 		requirePassiveSession(

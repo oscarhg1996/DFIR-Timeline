@@ -104,7 +104,7 @@ func (s *ApplicationServer) validateListenerAddress(
 func (s *ApplicationServer) Serve(
 	listener net.Listener,
 ) error {
-	defer s.sessions.revokeSession()
+	defer s.sessions.shutdown()
 
 	if err := s.validateListener(listener); err != nil {
 		return err
@@ -118,7 +118,7 @@ func (s *ApplicationServer) Serve(
 func (s *ApplicationServer) Shutdown(
 	ctx context.Context,
 ) error {
-	s.sessions.revokeSession()
+	s.sessions.shutdown()
 
 	if err := s.httpServer.Shutdown(ctx); err != nil {
 		s.httpServer.Close()
