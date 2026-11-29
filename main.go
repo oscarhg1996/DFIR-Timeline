@@ -29,15 +29,8 @@ func main() {
 	}
 }
 
+// run handles operating system shutdown signals.
 func run() error {
-	listener, err := server.NewListener()
-	if err != nil {
-		return fmt.Errorf("create listener: %w", err)
-	}
-	defer listener.Close()
-
-	httpServer := server.New(listener.Addr().String())
-
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
@@ -45,10 +38,28 @@ func run() error {
 	)
 	defer stop()
 
+	return runApplication(ctx)
+}
+
+// runApplication manages the application server lifecycle.
+func runApplication(ctx context.Context) error {
+	listener, err := server.NewListener()
+	if err != nil {
+		return fmt.Errorf("create listener: %w", err)
+	}
+	defer listener.Close()
+
+	app, err := server.NewApplicationServer(
+		listener.Addr().String(),
+	)
+	if err != nil {
+		return fmt.Errorf("initialize application server: %w", err)
+	}
+
 	serverErrors := make(chan error, 1)
 
 	go func() {
-		serverErrors <- httpServer.Serve(listener)
+		serverErrors <- app.Serve(listener)
 	}()
 
 	fmt.Printf("Listening on http://%s\n", listener.Addr())
@@ -57,8 +68,20 @@ func run() error {
 	select {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("HTTP server: %w", err)
+			shutdownCtx, cancel := context.WithTimeout(
+				context.Background(),
+				5*time.Second,
+			)
+			defer cancel()
+
+			shutdownErr := app.Shutdown(shutdownCtx)
+
+			return errors.Join(
+				fmt.Errorf("HTTP server: %w", err),
+				shutdownErr,
+			)
 		}
+
 		return nil
 
 	case <-ctx.Done():
@@ -70,8 +93,21 @@ func run() error {
 		)
 		defer cancel()
 
-		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		if err := app.Shutdown(shutdownCtx); err != nil {
 			return fmt.Errorf("server shutdown: %w", err)
+		}
+
+		select {
+		case err := <-serverErrors:
+			if !errors.Is(err, http.ErrServerClosed) {
+				return fmt.Errorf("HTTP server: %w", err)
+			}
+
+		case <-shutdownCtx.Done():
+			return fmt.Errorf(
+				"server termination: %w",
+				shutdownCtx.Err(),
+			)
 		}
 
 		fmt.Println("Application stopped.")
