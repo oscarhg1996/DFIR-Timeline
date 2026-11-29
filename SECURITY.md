@@ -69,3 +69,29 @@ Evidence integrity verification does not independently establish chain of custod
 Users remain responsible for appropriate workstation security, encryption, access controls and organizational data-handling requirements.
 
 No software can be guaranteed free of vulnerabilities.
+## Application Authentication Limitations
+
+The v0.1 application uses a local investigator profile,
+automatic startup authentication and PIN-based session
+recovery.
+
+The application PIN is a workspace privacy mechanism.
+
+It does not provide:
+
+- Encryption of investigation data.
+- Enterprise identity verification.
+- Protection against privileged local processes.
+- Strong resistance to PIN guessing.
+- Protection against direct access to files by users
+  with sufficient operating-system permissions.
+
+Restarting the application intentionally establishes
+a new startup authentication session.
+
+Platform-specific filesystem hardening, independent
+security assessment and complete cross-platform
+validation remain outstanding.
+
+See docs/foundation-v0.1.md for the implemented security
+controls, validation baseline and residual risks.

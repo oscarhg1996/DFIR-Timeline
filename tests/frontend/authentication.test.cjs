@@ -1,0 +1,3547 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(
+    path.join(
+        __dirname,
+        "../../internal/server/web/app.js"
+    ),
+    "utf8"
+);
+
+// Synthetic credentials used exclusively for testing.
+const launchToken = Buffer.alloc(32, 1)
+    .toString("base64url");
+
+const sessionToken = Buffer.alloc(32, 2)
+    .toString("base64url");
+
+const validFragment = "#launch_token=" + launchToken;
+
+function createElement(text = "") {
+    const classes = new Set();
+    const listeners = new Map();
+
+    return {
+        textContent: text,
+        value: "",
+        hidden: true,
+        disabled: false,
+        checked: false,
+        type: "password",
+
+        addEventListener(name, callback) {
+            if (!listeners.has(name)) {
+                listeners.set(name, new Set());
+            }
+
+            listeners.get(name).add(callback);
+        },
+
+        async dispatch(name) {
+            const event = {
+                type: name,
+                preventDefault() {}
+            };
+
+            const callbacks = Array.from(
+                listeners.get(name) ?? []
+            );
+
+            await Promise.all(
+                callbacks.map(callback => callback(event))
+            );
+        },
+
+        classList: {
+            add(value) {
+                classes.add(value);
+            },
+            remove(value) {
+                classes.delete(value);
+            },
+            contains(value) {
+                return classes.has(value);
+            }
+        }
+    };
+}
+
+function createResponse(status, body) {
+    return {
+        status,
+        async json() {
+            return body;
+        }
+    };
+}
+
+function successfulResponses() {
+    return [
+        createResponse(200, {
+            session_token: sessionToken
+        }),
+        createResponse(200, {
+            authenticated: true
+        })
+    ];
+}
+
+async function runFrontend(options = {}) {
+    const applicationStatus = createElement(
+        "Initializing application interface..."
+    );
+
+    const sessionStatus = createElement(
+        "Not authenticated"
+    );
+
+    const workspaceStatus = createElement(
+        "Workspace locked"
+    );
+
+    const notice = createElement();
+
+    const profileElements = Object.fromEntries(
+        [
+            "profile-setup",
+            "profile-form",
+            "first-name",
+            "last-name",
+            "profile-pin",
+            "confirm-pin",
+            "show-pin",
+            "profile-error",
+            "profile-submit",
+            "investigator-workspace",
+            "investigator-name",
+            "session-unlock",
+            "unlock-form",
+            "unlock-pin",
+            "unlock-show-pin",
+            "unlock-error",
+            "unlock-submit",
+            "settings-open",
+            "settings-close",
+            "investigator-settings",
+            "settings-name-form",
+            "settings-pin-form",
+            "settings-first-name",
+            "settings-last-name",
+            "settings-current-pin",
+            "settings-new-pin",
+            "settings-confirm-pin",
+            "settings-show-pin",
+            "settings-name-submit",
+            "settings-pin-submit",
+            "settings-error",
+            "settings-success"
+        ].map(id => [id, createElement()])
+    );
+
+    profileElements["profile-submit"].disabled = true;
+
+    const requests = [];
+    const historyCalls = [];
+    const storageAccesses = [];
+
+    const responses = [
+        ...(options.responses ?? [])
+    ];
+
+    const location = {
+        hash: options.fragment ?? "",
+        pathname: "/",
+        search: ""
+    };
+
+    function forbiddenStorage(name) {
+        return new Proxy({}, {
+            get(target, property) {
+                storageAccesses.push(
+                    name + "." + String(property)
+                );
+
+                throw new Error(
+                    "Browser storage access prohibited"
+                );
+            },
+            set(target, property) {
+                storageAccesses.push(
+                    name + "." + String(property)
+                );
+
+                throw new Error(
+                    "Browser storage write prohibited"
+                );
+            }
+        });
+    }
+
+    const localStorage = forbiddenStorage("localStorage");
+    const storageKey = "dfir-timeline.session-token";
+    const sessionEntries = new Map(
+        Object.entries(options.sessionEntries ?? {})
+    );
+
+    const sessionOperations = [];
+
+    const sessionStorage = {
+        getItem(key) {
+            assert.equal(key, storageKey);
+
+            sessionOperations.push({
+                operation: "get",
+                key
+            });
+
+            if (options.storageReadFailure) {
+                throw new Error("Storage read failure");
+            }
+
+            return sessionEntries.get(key) ?? null;
+        },
+
+        setItem(key, value) {
+            assert.equal(key, storageKey);
+
+            sessionOperations.push({
+                operation: "set",
+                key,
+                value
+            });
+
+            if (options.storageWriteFailure) {
+                throw new Error("Storage write failure");
+            }
+
+            sessionEntries.set(key, String(value));
+        },
+
+        removeItem(key) {
+            assert.equal(key, storageKey);
+
+            sessionOperations.push({
+                operation: "remove",
+                key
+            });
+
+            if (options.storageRemovalFailure) {
+                throw new Error("Storage removal failure");
+            }
+
+            sessionEntries.delete(key);
+        }
+    };
+
+    const eventListeners = new Map();
+
+    let monotonicTime = 0;
+
+    const document = {
+        visibilityState: "visible",
+
+        addEventListener(name, callback, options) {
+            if (!eventListeners.has(name)) {
+                eventListeners.set(name, new Set());
+            }
+
+            eventListeners.get(name).add(callback);
+        },
+
+        removeEventListener(name, callback, options) {
+            eventListeners.get(name)?.delete(callback);
+        },
+
+        getElementById(id) {
+            if (
+                id !== options.missingElement &&
+                Object.hasOwn(profileElements, id)
+            ) {
+                return profileElements[id];
+            }
+
+            if (options.missingElement === id) {
+                return null;
+            }
+
+            if (id === "application-status") {
+                return applicationStatus;
+            }
+
+            if (id === "session-status") {
+                return sessionStatus;
+            }
+
+            return null;
+        },
+
+        querySelector(selector) {
+            if (options.missingElement === selector) {
+                return null;
+            }
+
+            if (selector === ".notice h3") {
+                return workspaceStatus;
+            }
+
+            if (selector === ".notice") {
+                return notice;
+            }
+
+            return null;
+        },
+
+        get cookie() {
+            storageAccesses.push("cookie.read");
+            throw new Error("Cookie access prohibited");
+        },
+
+        set cookie(value) {
+            storageAccesses.push("cookie.write");
+            throw new Error("Cookie write prohibited");
+        }
+    };
+
+    const scheduledTimers = new Map();
+    let nextTimerId = 1;
+
+    const window = {
+        performance: {
+            now() {
+                return monotonicTime;
+            }
+        },
+
+        setTimeout(callback, delay) {
+            const id = nextTimerId++;
+
+            scheduledTimers.set(id, {
+                callback,
+                delay
+            });
+
+            return id;
+        },
+
+        clearTimeout(id) {
+            scheduledTimers.delete(id);
+        },
+
+        location,
+        localStorage,
+        sessionStorage,
+
+        history: {
+            replaceState(state, title, target) {
+                historyCalls.push(target);
+
+                if (options.historyFailure) {
+                    throw new Error(
+                        "Simulated history failure"
+                    );
+                }
+
+                location.hash = "";
+            }
+        }
+    };
+
+    const context = vm.createContext({
+        document,
+        window,
+        localStorage,
+        sessionStorage,
+
+        AbortSignal: {
+            timeout(milliseconds) {
+                return {
+                    timeoutMilliseconds: milliseconds
+                };
+            }
+        },
+
+        async fetch(url, requestOptions) {
+            if (
+                url === "/api/profile" &&
+                !options.testProfileWorkflow
+            ) {
+                return createResponse(200, {
+                    configured: true,
+                    investigator: {
+                        first_name: "John",
+                        last_name: "Smith"
+                    }
+                });
+            }
+
+            requests.push({
+                url,
+                options: requestOptions,
+                fragmentAtRequest: location.hash,
+                workspaceAtRequest:
+                    workspaceStatus.textContent
+            });
+
+            if (responses.length === 0) {
+                throw new Error(
+                    "Unexpected simulated HTTP request"
+                );
+            }
+
+            const response = responses.shift();
+
+            if (response instanceof Error) {
+                throw response;
+            }
+
+            return response;
+        }
+    });
+
+    vm.runInContext(source, context, {
+        filename: path.resolve(
+            __dirname,
+            "../../internal/server/web/app.js"
+        ),
+        timeout: 1000
+    });
+
+    // Allow the mocked asynchronous authentication
+    // workflow to finish before inspecting its state.
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(
+        storageAccesses.length,
+        0,
+        "Authentication accessed browser storage"
+    );
+
+    assert.equal(
+        Object.prototype.hasOwnProperty.call(
+            context,
+            "sessionToken"
+        ),
+        false,
+        "Session credential exposed globally"
+    );
+
+    assert.equal(
+        Object.prototype.hasOwnProperty.call(
+            window,
+            "sessionToken"
+        ),
+        false,
+        "Session credential exposed on window"
+    );
+
+    return {
+        applicationStatus,
+        sessionStatus,
+        workspaceStatus,
+        notice,
+        requests,
+        historyCalls,
+        location,
+        sessionOperations,
+        get sessionEntries() {
+            return Object.fromEntries(sessionEntries);
+        },
+
+        profileElements,
+
+        async submitProfile(firstName, lastName, pin, confirmPIN) {
+            profileElements["first-name"].value = firstName;
+            profileElements["last-name"].value = lastName;
+            profileElements["profile-pin"].value = pin;
+            profileElements["confirm-pin"].value = confirmPIN;
+
+            await profileElements["profile-form"]
+                .dispatch("submit");
+        },
+
+        async submitUnlock(pin) {
+            profileElements["unlock-pin"].value = pin;
+
+            await profileElements["unlock-form"]
+                .dispatch("submit");
+        },
+
+        async openSettings() {
+            await profileElements["settings-open"]
+                .dispatch("click");
+        },
+
+        async closeSettings() {
+            await profileElements["settings-close"]
+                .dispatch("click");
+        },
+
+        async submitSettingsName(firstName, lastName) {
+            profileElements["settings-first-name"].value =
+                firstName;
+
+            profileElements["settings-last-name"].value =
+                lastName;
+
+            await profileElements["settings-name-form"]
+                .dispatch("submit");
+        },
+
+        async submitSettingsPIN(currentPIN, newPIN, confirmPIN) {
+            profileElements["settings-current-pin"].value =
+                currentPIN;
+
+            profileElements["settings-new-pin"].value =
+                newPIN;
+
+            profileElements["settings-confirm-pin"].value =
+                confirmPIN;
+
+            await profileElements["settings-pin-form"]
+                .dispatch("submit");
+        },
+
+        queueResponse(response) {
+            responses.push(response);
+        },
+
+        advanceTime(milliseconds) {
+            assert.ok(milliseconds >= 0);
+
+            monotonicTime += milliseconds;
+        },
+
+        setVisibility(state) {
+            document.visibilityState = state;
+        },
+
+        registeredEvents() {
+            return Array.from(eventListeners.entries())
+                .filter(([, callbacks]) => callbacks.size > 0)
+                .map(([name]) => name)
+                .sort();
+        },
+
+        dispatchActivity(name, trusted = true) {
+            const callbacks = Array.from(
+                eventListeners.get(name) ?? []
+            );
+
+            return Promise.all(
+                callbacks.map(callback => callback({
+                    type: name,
+                    isTrusted: trusted
+                }))
+            );
+        },
+
+        pendingTimers() {
+            return Array.from(
+                scheduledTimers.values(),
+                timer => timer.delay
+            );
+        },
+
+        runNextTimer() {
+            assert.equal(
+                scheduledTimers.size,
+                1,
+                "Expected exactly one scheduled timer"
+            );
+
+            const [id, timer] =
+                scheduledTimers.entries().next().value;
+
+            scheduledTimers.delete(id);
+
+            return Promise.resolve(timer.callback());
+        }
+    };
+}
+
+function assertLocked(result) {
+    assert.equal(
+        result.sessionStatus.textContent,
+        "Not authenticated"
+    );
+
+    assert.equal(
+        result.workspaceStatus.textContent,
+        "Workspace locked"
+    );
+
+    assert.equal(
+        result.sessionStatus.classList.contains(
+            "authenticated"
+        ),
+        false
+    );
+
+    assert.equal(
+        result.notice.classList.contains(
+            "authenticated"
+        ),
+        false
+    );
+}
+
+function assertUnlocked(result) {
+    assert.equal(
+        result.sessionStatus.textContent,
+        "Authenticated"
+    );
+
+    assert.equal(
+        result.workspaceStatus.textContent,
+        "Workspace unlocked"
+    );
+
+    assert.equal(
+        result.sessionStatus.classList.contains(
+            "authenticated"
+        ),
+        true
+    );
+
+    assert.equal(
+        result.notice.classList.contains(
+            "authenticated"
+        ),
+        true
+    );
+}
+
+test("Missing launch credential keeps workspace locked",
+async () => {
+    const result = await runFrontend();
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+    assert.equal(result.historyCalls.length, 0);
+});
+
+test("Unexpected fragment is removed and rejected",
+async () => {
+    const result = await runFrontend({
+        fragment: "#unexpected"
+    });
+
+    assertLocked(result);
+    assert.equal(result.location.hash, "");
+    assert.equal(result.requests.length, 0);
+    assert.deepEqual(result.historyCalls, ["/"]);
+});
+
+const malformedCredentials = [
+    ["Empty credential", ""],
+    ["Short credential", launchToken.slice(0, 42)],
+    ["Long credential", launchToken + "A"],
+    ["Padded credential", launchToken + "="],
+    ["Invalid character", "!" + launchToken.slice(1)],
+    ["Invalid trailing bits", launchToken.slice(0, 42) + "B"],
+    ["Additional parameter", launchToken + "&other=1"],
+    ["Duplicate fragment", launchToken + "#other"],
+    ["Encoded character", "%41" + launchToken.slice(1)],
+    ["Embedded whitespace", " " + launchToken.slice(1)]
+];
+
+for (const [name, token] of malformedCredentials) {
+    test("Reject malformed credential: " + name,
+    async () => {
+        const result = await runFrontend({
+            fragment: "#launch_token=" + token
+        });
+
+        assertLocked(result);
+        assert.equal(result.requests.length, 0);
+        assert.equal(result.location.hash, "");
+    });
+}
+
+test("History replacement failure prevents credential exchange",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        historyFailure: true
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+    assert.equal(result.historyCalls.length, 1);
+});
+
+test("Missing required DOM elements prevents authentication",
+async () => {
+    const elements = [
+        "application-status",
+        "session-status",
+        ".notice h3",
+        ".notice"
+    ];
+
+    for (const missingElement of elements) {
+        const result = await runFrontend({
+            fragment: validFragment,
+            missingElement
+        });
+
+        assertLocked(result);
+        assert.equal(result.requests.length, 0);
+    }
+});
+
+for (const status of [400, 401, 403, 413, 415, 500]) {
+    test("Exchange HTTP " + status + " keeps workspace locked",
+    async () => {
+        const result = await runFrontend({
+            fragment: validFragment,
+            responses: [
+                createResponse(status, {})
+            ]
+        });
+
+        assertLocked(result);
+        assert.equal(result.requests.length, 1);
+    });
+}
+
+const malformedResponses = [
+    ["Null response", null],
+    ["Missing credential", {}],
+    ["Numeric credential", { session_token: 123 }],
+    ["Invalid credential", { session_token: "invalid" }],
+    ["Invalid trailing bits", {
+        session_token: sessionToken.slice(0, 42) + "B"
+    }]
+];
+
+for (const [name, body] of malformedResponses) {
+    test("Reject malformed exchange response: " + name,
+    async () => {
+        const result = await runFrontend({
+            fragment: validFragment,
+            responses: [
+                createResponse(200, body)
+            ]
+        });
+
+        assertLocked(result);
+        assert.equal(result.requests.length, 1);
+    });
+}
+
+test("Invalid exchange JSON keeps workspace locked",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [{
+            status: 200,
+            async json() {
+                throw new SyntaxError("Invalid JSON");
+            }
+        }]
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 1);
+});
+
+test("Unauthorized session verification keeps workspace locked",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [
+            createResponse(200, {
+                session_token: sessionToken
+            }),
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 2);
+});
+
+for (const body of [
+    null,
+    {},
+    { authenticated: false },
+    { authenticated: "true" },
+    { authenticated: 1 }
+]) {
+    test("Reject invalid session status: " + JSON.stringify(body),
+    async () => {
+        const result = await runFrontend({
+            fragment: validFragment,
+            responses: [
+                createResponse(200, {
+                    session_token: sessionToken
+                }),
+                createResponse(200, body)
+            ]
+        });
+
+        assertLocked(result);
+        assert.equal(result.requests.length, 2);
+    });
+}
+
+test("Network failure during exchange keeps workspace locked",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [
+            new Error("Simulated network failure")
+        ]
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 1);
+});
+
+test("Network failure during verification keeps workspace locked",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [
+            createResponse(200, {
+                session_token: sessionToken
+            }),
+            new Error("Simulated network failure")
+        ]
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 2);
+});
+
+test("Successful authentication unlocks workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+    assert.equal(result.requests.length, 2);
+    assert.equal(result.location.hash, "");
+    assert.deepEqual(result.historyCalls, ["/"]);
+
+    for (const request of result.requests) {
+        assert.equal(request.fragmentAtRequest, "");
+        assert.equal(
+            request.workspaceAtRequest,
+            "Workspace locked"
+        );
+    }
+});
+
+test("Authentication requests enforce security options",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    for (const request of result.requests) {
+        assert.equal(request.options.mode, "same-origin");
+        assert.equal(request.options.credentials, "omit");
+        assert.equal(request.options.cache, "no-store");
+        assert.equal(request.options.redirect, "error");
+
+        assert.equal(
+            request.options.referrerPolicy,
+            "no-referrer"
+        );
+
+        assert.equal(
+            request.options.signal.timeoutMilliseconds,
+            10000
+        );
+    }
+});
+
+test("Credentials are delivered only to intended API endpoints",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    const [exchange, verification] = result.requests;
+
+    assert.equal(exchange.url, "/api/session/exchange");
+    assert.equal(exchange.options.method, "POST");
+
+    assert.equal(
+        exchange.options.headers["Content-Type"],
+        "application/json"
+    );
+
+    assert.equal(
+        exchange.options.headers.Authorization,
+        undefined
+    );
+
+    assert.deepEqual(
+        JSON.parse(exchange.options.body),
+        { launch_token: launchToken }
+    );
+
+    assert.equal(verification.url, "/api/session/status");
+    assert.equal(verification.options.method, "GET");
+
+    assert.equal(
+        verification.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(verification.options.body, undefined);
+
+    assertUnlocked(result);
+});
+
+test("Credentials are not displayed in application interface",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    const visibleText = [
+        result.applicationStatus.textContent,
+        result.sessionStatus.textContent,
+        result.workspaceStatus.textContent
+    ].join(" ");
+
+    assert.equal(visibleText.includes(launchToken), false);
+    assert.equal(visibleText.includes(sessionToken), false);
+});
+
+test("Refreshing without launch credential remains locked",
+async () => {
+    const first = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(first);
+
+    const refreshed = await runFrontend({
+        fragment: first.location.hash
+    });
+
+    assertLocked(refreshed);
+    assert.equal(refreshed.requests.length, 0);
+});
+
+const SESSION_KEY = "dfir-timeline.session-token";
+
+test("Verified session credential is stored",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    assert.deepEqual(result.sessionEntries, {
+        [SESSION_KEY]: sessionToken
+    });
+
+    const writes = result.sessionOperations.filter(
+        entry => entry.operation === "set"
+    );
+
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].value, sessionToken);
+    assert.notEqual(writes[0].value, launchToken);
+});
+
+test("Refresh restores a previously verified session",
+async () => {
+    const first = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(first);
+
+    const refreshed = await runFrontend({
+        fragment: "",
+        sessionEntries: first.sessionEntries,
+        responses: [
+            createResponse(200, {
+                authenticated: true
+            })
+        ]
+    });
+
+    assertUnlocked(refreshed);
+
+    assert.equal(refreshed.requests.length, 1);
+
+    const request = refreshed.requests[0];
+
+    assert.equal(request.url, "/api/session/status");
+    assert.equal(request.options.method, "GET");
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(
+        request.workspaceAtRequest,
+        "Workspace locked"
+    );
+
+    assert.equal(
+        refreshed.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
+});
+
+test("Malformed stored credential is removed",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: "invalid"
+        }
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Expired stored session is removed",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 1);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Invalid restored session response is rejected",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(200, {
+                authenticated: false
+            })
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Unavailable backend prevents session recovery",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            new Error("Simulated backend unavailable")
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Storage read failure keeps workspace locked",
+async () => {
+    const result = await runFrontend({
+        storageReadFailure: true,
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        }
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+});
+
+test("Storage write failure permits verified memory-only session",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        storageWriteFailure: true,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+
+    assert.match(
+        result.applicationStatus.textContent,
+        /Session recovery is unavailable/
+    );
+});
+
+test("Storage removal failure cannot unlock rejected session",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        storageRemovalFailure: true,
+        responses: [
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
+
+    assert.equal(result.requests.length, 1);
+});
+
+test("Unverified exchange credential is never stored",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [
+            createResponse(200, {
+                session_token: sessionToken
+            }),
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+
+    assert.equal(
+        result.sessionOperations.filter(
+            entry => entry.operation === "set"
+        ).length,
+        0
+    );
+});
+
+test("New launch discards previously stored credential",
+async () => {
+    const previousToken = Buffer.alloc(32, 3)
+        .toString("base64url");
+
+    const result = await runFrontend({
+        fragment: validFragment,
+        sessionEntries: {
+            [SESSION_KEY]: previousToken
+        },
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
+
+    assert.equal(
+        result.sessionOperations[0].operation,
+        "remove"
+    );
+});
+
+test("Invalid launch fragment cannot fall back to stored session",
+async () => {
+    const result = await runFrontend({
+        fragment: "#launch_token=invalid",
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        }
+    });
+
+    assertLocked(result);
+    assert.equal(result.requests.length, 0);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Successful authentication starts session monitoring",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+    assert.deepEqual(result.pendingTimers(), [30000]);
+    assert.equal(result.requests.length, 2);
+});
+
+test("Failed authentication does not start monitoring",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: [
+            createResponse(401, {})
+        ]
+    });
+
+    assertLocked(result);
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Restored session starts monitoring",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(200, {
+                authenticated: true
+            })
+        ]
+    });
+
+    assertUnlocked(result);
+    assert.deepEqual(result.pendingTimers(), [30000]);
+});
+
+test("Passive monitoring continues while session is valid",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    for (let check = 0; check < 10; check++) {
+        result.queueResponse(
+            createResponse(200, {
+                authenticated: true
+            })
+        );
+
+        await result.runNextTimer();
+
+        assertUnlocked(result);
+
+        assert.deepEqual(
+            result.pendingTimers(),
+            [30000]
+        );
+    }
+
+    assert.equal(result.requests.length, 12);
+
+    for (const request of result.requests.slice(2)) {
+        assert.equal(
+            request.url,
+            "/api/session/status"
+        );
+
+        assert.equal(request.options.method, "GET");
+
+        assert.equal(
+            request.options.headers.Authorization,
+            "Bearer " + sessionToken
+        );
+
+        assert.equal(request.options.mode, "same-origin");
+        assert.equal(request.options.redirect, "error");
+        assert.equal(request.options.cache, "no-store");
+        assert.equal(request.options.credentials, "omit");
+    }
+});
+
+test("Expired session locks workspace and stops monitoring",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        createResponse(401, {})
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+
+    assert.match(
+        result.applicationStatus.textContent,
+        /Session expired or unavailable/
+    );
+});
+
+test("Backend error locks authenticated workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        createResponse(500, {})
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Monitoring network failure locks workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        new Error("Simulated backend connection failure")
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Malformed monitoring response locks workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        createResponse(200, {
+            authenticated: "true"
+        })
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Monitoring does not overlap pending verification requests",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    let completeResponse;
+
+    const pendingResponse = new Promise(resolve => {
+        completeResponse = resolve;
+    });
+
+    result.queueResponse(pendingResponse);
+
+    const pendingCheck = result.runNextTimer();
+
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.equal(result.requests.length, 3);
+
+    completeResponse(
+        createResponse(200, {
+            authenticated: true
+        })
+    );
+
+    await pendingCheck;
+
+    assertUnlocked(result);
+    assert.deepEqual(result.pendingTimers(), [30000]);
+    assert.equal(result.requests.length, 3);
+});
+
+test("Storage removal failure does not prevent expiration locking",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        storageRemovalFailure: true,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    result.queueResponse(
+        createResponse(401, {})
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.pendingTimers(), []);
+
+    // Browser storage cleanup failed, but the workspace
+    // must remain locked after backend rejection.
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        sessionToken
+    );
+});
+
+test("Authentication registers investigator activity listeners",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    assert.deepEqual(result.registeredEvents(), [
+        "input",
+        "keydown",
+        "pointerdown",
+        "wheel"
+    ]);
+
+    assert.equal(result.requests.length, 2);
+});
+
+test("Unauthenticated workspace has no activity listeners",
+async () => {
+    const result = await runFrontend();
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 0);
+});
+
+test("Restored session registers activity listeners",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(200, {
+                authenticated: true
+            })
+        ]
+    });
+
+    assertUnlocked(result);
+    assert.equal(result.registeredEvents().length, 4);
+    assert.equal(result.requests.length, 1);
+});
+
+test("Trusted interaction sends authenticated activity notification",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assertUnlocked(result);
+    assert.equal(result.requests.length, 3);
+
+    const request = result.requests[2];
+
+    assert.equal(request.url, "/api/session/activity");
+    assert.equal(request.options.method, "POST");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+    assert.equal(request.options.referrerPolicy, "no-referrer");
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(request.options.body, undefined);
+});
+
+test("Activity notifications enforce 60 second throttle",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 3);
+
+    result.advanceTime(59999);
+
+    await result.dispatchActivity("keydown");
+    await result.dispatchActivity("input");
+    await result.dispatchActivity("wheel");
+
+    assert.equal(result.requests.length, 3);
+
+    result.advanceTime(1);
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 4);
+    assertUnlocked(result);
+});
+
+test("Synthetic interactions do not extend session",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    for (const event of result.registeredEvents()) {
+        await result.dispatchActivity(event, false);
+    }
+
+    assert.equal(result.requests.length, 2);
+    assertUnlocked(result);
+});
+
+test("Hidden document interactions are ignored",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.setVisibility("hidden");
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 2);
+
+    result.setVisibility("visible");
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 3);
+    assertUnlocked(result);
+});
+
+test("Mouse movement does not extend session",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    await result.dispatchActivity("mousemove");
+
+    assert.equal(result.requests.length, 2);
+});
+
+test("Background monitoring never submits activity notifications",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    for (let check = 0; check < 4; check++) {
+        result.advanceTime(30000);
+
+        result.queueResponse(
+            createResponse(200, {
+                authenticated: true
+            })
+        );
+
+        await result.runNextTimer();
+    }
+
+    assert.equal(result.requests.length, 6);
+
+    assert.equal(
+        result.requests.filter(
+            request => request.url === "/api/session/activity"
+        ).length,
+        0
+    );
+
+    assertUnlocked(result);
+});
+
+test("Pending activity notifications cannot overlap",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.dispatchActivity("pointerdown");
+
+    result.advanceTime(60000);
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 3);
+
+    completeResponse(createResponse(204, null));
+
+    await pending;
+
+    assertUnlocked(result);
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 4);
+});
+
+test("Rejected activity locks workspace and removes listeners",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(401, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.deepEqual(result.sessionEntries, {});
+
+    result.advanceTime(60000);
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 3);
+});
+
+test("Activity network failure locks workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        new Error("Simulated activity connection failure")
+    );
+
+    await result.dispatchActivity("pointerdown");
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Passive expiration removes activity listeners",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(401, null));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 3);
+});
+
+test("Late activity response cannot unlock expired workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.dispatchActivity("pointerdown");
+
+    result.queueResponse(createResponse(401, null));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    completeResponse(createResponse(204, null));
+
+    await pending;
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+function unconfiguredProfileResponse() {
+    return createResponse(200, {
+        configured: false
+    });
+}
+
+function configuredProfileResponse(status = 200) {
+    return createResponse(status, {
+        configured: true,
+        investigator: {
+            first_name: "Jane",
+            last_name: "Doe"
+        }
+    });
+}
+
+async function runProfileSetup() {
+    return runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            unconfiguredProfileResponse()
+        ]
+    });
+}
+
+test("Unauthenticated profile interface remains hidden",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(result.requests.length, 0);
+});
+
+test("First launch displays investigator profile setup",
+async () => {
+    const result = await runProfileSetup();
+
+    assert.equal(
+        result.sessionStatus.textContent,
+        "Authenticated"
+    );
+
+    assert.equal(
+        result.workspaceStatus.textContent,
+        "Profile setup required"
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["profile-submit"].disabled,
+        false
+    );
+
+    assert.equal(result.requests.length, 3);
+});
+
+test("Configured profile loads investigator workspace",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        false
+    );
+});
+
+test("Profile retrieval uses authenticated GET request",
+async () => {
+    const result = await runProfileSetup();
+
+    const request = result.requests[2];
+
+    assert.equal(request.url, "/api/profile");
+    assert.equal(request.options.method, "GET");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(request.options.body, undefined);
+});
+
+test("Valid profile submission opens investigator workspace",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(
+        configuredProfileResponse(201)
+    );
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "0042",
+        "0042"
+    );
+
+    assertUnlocked(result);
+
+    const request = result.requests[3];
+
+    assert.equal(request.url, "/api/profile/setup");
+    assert.equal(request.options.method, "POST");
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        {
+            first_name: "Jane",
+            last_name: "Doe",
+            pin: "0042",
+            confirm_pin: "0042"
+        }
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(
+        result.profileElements["profile-pin"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["confirm-pin"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        false
+    );
+
+    assert.deepEqual(result.sessionEntries, {
+        [SESSION_KEY]: sessionToken
+    });
+});
+
+test("Missing investigator name prevents profile submission",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.submitProfile(
+        "",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(result.requests.length, 3);
+
+    assert.equal(
+        result.profileElements["profile-error"].hidden,
+        false
+    );
+});
+
+test("Invalid PIN prevents profile submission",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "123",
+        "123"
+    );
+
+    assert.equal(result.requests.length, 3);
+
+    assert.match(
+        result.profileElements["profile-error"].textContent,
+        /4 to 12 digits/
+    );
+
+    assert.equal(
+        result.profileElements["profile-pin"].value,
+        ""
+    );
+});
+
+test("Mismatched PINs prevent profile submission",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "5678"
+    );
+
+    assert.equal(result.requests.length, 3);
+
+    assert.match(
+        result.profileElements["profile-error"].textContent,
+        /PINs do not match/
+    );
+});
+
+test("PIN visibility control supports masking",
+async () => {
+    const result = await runProfileSetup();
+
+    const checkbox =
+        result.profileElements["show-pin"];
+
+    checkbox.checked = true;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["profile-pin"].type,
+        "text"
+    );
+
+    assert.equal(
+        result.profileElements["confirm-pin"].type,
+        "text"
+    );
+
+    checkbox.checked = false;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["profile-pin"].type,
+        "password"
+    );
+
+    assert.equal(
+        result.profileElements["confirm-pin"].type,
+        "password"
+    );
+});
+
+test("Profile storage failure keeps setup available",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(createResponse(500, {}));
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["profile-submit"].disabled,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["profile-error"].hidden,
+        false
+    );
+});
+
+test("Profile retrieval failure prevents workspace access",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            createResponse(500, {})
+        ]
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Malformed investigator response prevents workspace access",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            createResponse(200, {
+                configured: true,
+                investigator: null
+            })
+        ]
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Duplicate profile setup reloads existing profile",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(createResponse(409, {}));
+
+    result.queueResponse(
+        configuredProfileResponse()
+    );
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assertUnlocked(result);
+    assert.equal(result.requests.length, 5);
+});
+
+test("Expired session hides investigator profile",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Expired session clears unfinished profile setup",
+async () => {
+    const result = await runProfileSetup();
+
+    result.profileElements["first-name"].value = "Jane";
+    result.profileElements["last-name"].value = "Doe";
+    result.profileElements["profile-pin"].value = "1234";
+    result.profileElements["confirm-pin"].value = "1234";
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    for (const id of [
+        "first-name",
+        "last-name",
+        "profile-pin",
+        "confirm-pin"
+    ]) {
+        assert.equal(
+            result.profileElements[id].value,
+            ""
+        );
+    }
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+});
+
+test("Late profile response cannot unlock expired session",
+async () => {
+    const result = await runProfileSetup();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    completeResponse(
+        configuredProfileResponse(201)
+    );
+
+    await pending;
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Profile submission with expired credential locks workspace",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Pending profile submission prevents duplicate requests",
+async () => {
+    const result = await runProfileSetup();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(
+        result.profileElements["profile-submit"].disabled,
+        true
+    );
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(result.requests.length, 4);
+
+    completeResponse(
+        configuredProfileResponse(201)
+    );
+
+    await pending;
+
+    assertUnlocked(result);
+});
+
+const recoveredSessionToken = Buffer.alloc(32, 7)
+    .toString("base64url");
+
+async function runExpiredWorkspace() {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    return result;
+}
+
+function queueSuccessfulRecovery(result) {
+    result.queueResponse(
+        createResponse(200, {
+            session_token: recoveredSessionToken
+        })
+    );
+
+    result.queueResponse(
+        createResponse(200, {
+            authenticated: true
+        })
+    );
+
+    result.queueResponse(
+        configuredProfileResponse()
+    );
+}
+
+test("Session expiration displays PIN recovery form",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Unauthenticated launch does not display PIN recovery",
+async () => {
+    const result = await runFrontend();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+});
+
+test("Backend network failure does not display PIN recovery",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        new Error("Synthetic backend failure")
+    );
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+});
+
+test("Backend HTTP 500 does not display PIN recovery",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(500, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+});
+
+test("Invalid recovery PIN is rejected before transmission",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitUnlock("123");
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.match(
+        result.profileElements["unlock-error"].textContent,
+        /4 to 12 digits/
+    );
+
+    assert.equal(
+        result.profileElements["unlock-pin"].value,
+        ""
+    );
+});
+
+test("Incorrect recovery PIN allows immediate retry",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitUnlock("1111");
+
+    assertLocked(result);
+
+    assert.match(
+        result.profileElements["unlock-error"].textContent,
+        /PIN rejected/
+    );
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+});
+
+test("Successful PIN recovery replaces session credential",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+
+    assert.deepEqual(result.sessionEntries, {
+        [SESSION_KEY]: recoveredSessionToken
+    });
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.deepEqual(
+        result.pendingTimers(),
+        [30000]
+    );
+
+    assert.equal(
+        result.registeredEvents().length,
+        4
+    );
+});
+
+test("PIN recovery uses restricted HTTP request options",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    const request = result.requests.find(
+        item => item.url === "/api/session/unlock"
+    );
+
+    assert.ok(request);
+
+    assert.equal(request.options.method, "POST");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+    assert.equal(
+        request.options.referrerPolicy,
+        "no-referrer"
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        undefined
+    );
+
+    assert.equal(
+        request.options.headers["Content-Type"],
+        "application/json"
+    );
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        { pin: "0042" }
+    );
+
+    assert.equal(
+        result.profileElements["unlock-pin"].value,
+        ""
+    );
+});
+
+test("Recovered credential is verified before profile access",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    const requests = result.requests.slice(-3);
+
+    assert.deepEqual(
+        requests.map(request => request.url),
+        [
+            "/api/session/unlock",
+            "/api/session/status",
+            "/api/profile"
+        ]
+    );
+
+    for (const request of requests.slice(1)) {
+        assert.equal(
+            request.options.headers.Authorization,
+            "Bearer " + recoveredSessionToken
+        );
+    }
+});
+
+test("Malformed recovery credential remains locked",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            session_token: "invalid"
+        })
+    );
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Unverified recovered credential is never stored",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            session_token: recoveredSessionToken
+        })
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Recovered session requires successful profile retrieval",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            session_token: recoveredSessionToken
+        })
+    );
+
+    result.queueResponse(
+        createResponse(200, {
+            authenticated: true
+        })
+    );
+
+    result.queueResponse(createResponse(500, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Recovery conflict requires application restart",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(createResponse(409, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+
+    assert.match(
+        result.applicationStatus.textContent,
+        /Restart the application/
+    );
+});
+
+test("Busy recovery permits immediate retry",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(createResponse(503, {}));
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+});
+
+test("Network failure during recovery keeps workspace locked",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    result.queueResponse(
+        new Error("Synthetic recovery network failure")
+    );
+
+    await result.submitUnlock("0042");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        true
+    );
+
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Concurrent PIN submissions cannot overlap",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const requestCount = result.requests.length;
+
+    const pending = result.submitUnlock("0042");
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        true
+    );
+
+    await result.submitUnlock("0042");
+
+    assert.equal(
+        result.requests.length,
+        requestCount + 1
+    );
+
+    completeResponse(createResponse(401, {}));
+
+    await pending;
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["unlock-submit"].disabled,
+        false
+    );
+});
+
+test("Recovery PIN visibility can be toggled",
+async () => {
+    const result = await runExpiredWorkspace();
+
+    const checkbox =
+        result.profileElements["unlock-show-pin"];
+
+    checkbox.checked = true;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["unlock-pin"].type,
+        "text"
+    );
+
+    checkbox.checked = false;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["unlock-pin"].type,
+        "password"
+    );
+});
+
+test("Activity rejection displays recovery form",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.dispatchActivity("pointerdown");
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Late activity rejection cannot invalidate recovered session",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    let completeActivity;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeActivity = resolve;
+        })
+    );
+
+    const pending = result.dispatchActivity("pointerdown");
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0042");
+
+    assertUnlocked(result);
+
+    completeActivity(createResponse(401, {}));
+
+    await pending;
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        recoveredSessionToken
+    );
+});
+
+async function runSettingsWorkspace() {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    await result.openSettings();
+
+    return result;
+}
+
+function updatedInvestigatorResponse() {
+    return createResponse(200, {
+        configured: true,
+        investigator: {
+            first_name: "Alice",
+            last_name: "Morgan"
+        }
+    });
+}
+
+function assertSettingsPINsCleared(result) {
+    for (const id of [
+        "settings-current-pin",
+        "settings-new-pin",
+        "settings-confirm-pin"
+    ]) {
+        assert.equal(
+            result.profileElements[id].value,
+            ""
+        );
+
+        assert.equal(
+            result.profileElements[id].type,
+            "password"
+        );
+    }
+
+    assert.equal(
+        result.profileElements["settings-show-pin"].checked,
+        false
+    );
+}
+
+test("Unauthenticated workspace cannot access settings",
+async () => {
+    const result = await runFrontend();
+
+    await result.openSettings();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+});
+
+test("Incomplete profile setup cannot access settings",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.openSettings();
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+});
+
+test("Authenticated investigator can access settings",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-first-name"].value,
+        "Jane"
+    );
+
+    assert.equal(
+        result.profileElements["settings-last-name"].value,
+        "Doe"
+    );
+});
+
+test("Closing settings restores investigator workspace",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    await result.closeSettings();
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        false
+    );
+});
+
+test("Name update changes displayed investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        updatedInvestigatorResponse()
+    );
+
+    await result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Alice Morgan"
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        false
+    );
+
+    await result.closeSettings();
+    await result.openSettings();
+
+    assert.equal(
+        result.profileElements["settings-first-name"].value,
+        "Alice"
+    );
+
+    assert.equal(
+        result.profileElements["settings-last-name"].value,
+        "Morgan"
+    );
+});
+
+test("Name update uses authenticated PUT request",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        updatedInvestigatorResponse()
+    );
+
+    await result.submitSettingsName(
+        " Alice ",
+        " Morgan "
+    );
+
+    const request = result.requests.at(-1);
+
+    assert.equal(request.url, "/api/profile/name");
+    assert.equal(request.options.method, "PUT");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+
+    assert.equal(
+        request.options.referrerPolicy,
+        "no-referrer"
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + result.sessionEntries[SESSION_KEY]
+    );
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        {
+            first_name: "Alice",
+            last_name: "Morgan"
+        }
+    );
+});
+
+test("Missing name prevents settings transmission",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitSettingsName("", "Morgan");
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+});
+
+test("Rejected name update preserves existing investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(400, {}));
+
+    await result.submitSettingsName("123", "Morgan");
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+});
+
+test("Malformed name response does not modify investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            configured: true,
+            investigator: null
+        })
+    );
+
+    await result.submitSettingsName("Alice", "Morgan");
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+});
+
+test("Successful PIN change preserves authenticated session",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const originalToken =
+        result.sessionEntries[SESSION_KEY];
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        originalToken
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("PIN change uses authenticated restricted PUT request",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    const request = result.requests.at(-1);
+
+    assert.equal(request.url, "/api/profile/pin");
+    assert.equal(request.options.method, "PUT");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+
+    assert.equal(
+        request.options.referrerPolicy,
+        "no-referrer"
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + result.sessionEntries[SESSION_KEY]
+    );
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        {
+            current_pin: "0042",
+            new_pin: "0099",
+            confirm_pin: "0099"
+        }
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Invalid PIN format prevents settings transmission",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitSettingsPIN(
+        "0042",
+        "123",
+        "123"
+    );
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Mismatched new PINs prevent settings transmission",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "1234"
+    );
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.match(
+        result.profileElements["settings-error"].textContent,
+        /do not match/
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Incorrect current PIN allows immediate retry",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(403, {}));
+
+    await result.submitSettingsPIN(
+        "1111",
+        "0099",
+        "0099"
+    );
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["settings-pin-submit"].disabled,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        false
+    );
+});
+
+test("Settings PIN visibility controls all PIN fields",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const checkbox =
+        result.profileElements["settings-show-pin"];
+
+    checkbox.checked = true;
+
+    await checkbox.dispatch("change");
+
+    for (const id of [
+        "settings-current-pin",
+        "settings-new-pin",
+        "settings-confirm-pin"
+    ]) {
+        assert.equal(
+            result.profileElements[id].type,
+            "text"
+        );
+    }
+
+    checkbox.checked = false;
+
+    await checkbox.dispatch("change");
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Closing settings clears unfinished PIN changes",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.profileElements["settings-current-pin"].value =
+        "0042";
+
+    result.profileElements["settings-new-pin"].value =
+        "0099";
+
+    result.profileElements["settings-confirm-pin"].value =
+        "0099";
+
+    await result.closeSettings();
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Session expiration removes settings and investigator data",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.profileElements["settings-current-pin"].value =
+        "0042";
+
+    result.profileElements["settings-new-pin"].value =
+        "0099";
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-first-name"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["settings-last-name"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        ""
+    );
+
+    assertSettingsPINsCleared(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Expired name update opens PIN recovery",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Expired PIN update opens PIN recovery",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assertLocked(result);
+
+    assertSettingsPINsCleared(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Settings network failure does not report success",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        new Error("Synthetic settings network failure")
+    );
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Pending settings operation prevents overlapping requests",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const requestCount = result.requests.length;
+
+    const pending = result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    assert.equal(
+        result.profileElements["settings-name-submit"].disabled,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-pin-submit"].disabled,
+        true
+    );
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    await result.closeSettings();
+
+    assert.equal(
+        result.requests.length,
+        requestCount + 1
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        false
+    );
+
+    completeResponse(updatedInvestigatorResponse());
+
+    await pending;
+
+    assert.equal(
+        result.profileElements["settings-name-submit"].disabled,
+        false
+    );
+});
+
+test("Late name update cannot restore expired investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    completeResponse(updatedInvestigatorResponse());
+
+    await pending;
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+});
+
+test("Late PIN response cannot modify recovered session",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0099");
+
+    assertUnlocked(result);
+
+    await result.openSettings();
+
+    completeResponse(createResponse(204, null));
+
+    await pending;
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        recoveredSessionToken
+    );
+});

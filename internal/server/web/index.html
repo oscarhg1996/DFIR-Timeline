@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>DFIR-Timeline</title>
+
+    <link rel="stylesheet" href="/assets/style.css">
+    <script src="/assets/app.js" defer></script>
+</head>
+<body>
+    <header class="app-header">
+        <div>
+            <h1>DFIR-Timeline</h1>
+            <p class="subtitle">Digital Forensics and Incident Response</p>
+        </div>
+
+        <button id="settings-open"
+                class="secondary-button"
+                type="button"
+                hidden
+                disabled>
+            Settings
+        </button>
+
+        <span id="session-status" class="session-status" role="status">
+            Not authenticated
+        </span>
+    </header>
+
+    <main class="workspace">
+        <section class="panel" aria-labelledby="workspace-title">
+            <p class="eyebrow">Investigation workspace</p>
+
+            <h2 id="workspace-title">Welcome to DFIR-Timeline</h2>
+
+            <p>
+                An offline-first application for constructing,
+                analyzing and presenting incident timelines.
+            </p>
+
+            <section id="session-unlock" hidden
+                     aria-labelledby="unlock-title">
+
+                <h3 id="unlock-title">
+                    Unlock your workspace
+                </h3>
+
+                <p class="muted">
+                    Your investigation session has expired.
+                    Enter your application PIN to continue.
+                </p>
+
+                <form id="unlock-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-field">
+                        <label for="unlock-pin">
+                            Application PIN
+                        </label>
+
+                        <input id="unlock-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="off"
+                               required>
+                    </div>
+
+                    <label class="checkbox-field">
+                        <input id="unlock-show-pin"
+                               type="checkbox">
+                        Show PIN
+                    </label>
+
+                    <p id="unlock-error"
+                       class="form-error"
+                       role="alert"
+                       hidden></p>
+
+                    <button id="unlock-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Unlock Workspace
+                    </button>
+                </form>
+            </section>
+
+            <section id="profile-setup" hidden
+                 aria-labelledby="profile-setup-title">
+
+                <h3 id="profile-setup-title">
+                    Create your investigator profile
+                </h3>
+
+                <p class="muted">
+                    Your name will be used in investigation
+                    presentations and reports.
+                </p>
+
+                <form id="profile-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label for="first-name">
+                                First name
+                            </label>
+
+                            <input id="first-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+
+                        <div class="form-field">
+                            <label for="last-name">
+                                Last name
+                            </label>
+
+                            <input id="last-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="profile-pin">
+                            Application PIN
+                        </label>
+
+                        <input id="profile-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+
+                        <small class="muted">
+                            Enter 4 to 12 digits.
+                        </small>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="confirm-pin">
+                            Confirm PIN
+                        </label>
+
+                        <input id="confirm-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+                    </div>
+
+                    <label class="checkbox-field">
+                        <input id="show-pin"
+                               type="checkbox">
+                        Show PIN
+                    </label>
+
+                    <p id="profile-error"
+                       class="form-error"
+                       role="alert"
+                       hidden></p>
+
+                    <button id="profile-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Create Profile and Continue
+                    </button>
+                </form>
+
+                <p class="privacy-note">
+                    Your profile is stored locally.
+                    No cloud account is required.
+                </p>
+            </section>
+
+            <section id="investigator-workspace"
+                     hidden
+                     aria-labelledby="investigator-name">
+
+                <p class="eyebrow">Investigator</p>
+
+                <h3 id="investigator-name"></h3>
+
+                <p class="muted">
+                    Your investigation workspace is ready.
+                </p>
+            </section>
+
+            <section id="investigator-settings"
+                     hidden
+                     aria-labelledby="settings-title">
+
+                <div class="settings-heading">
+                    <h3 id="settings-title">
+                        Investigator Settings
+                    </h3>
+
+                    <button id="settings-close"
+                            class="secondary-button"
+                            type="button">
+                        Return to Workspace
+                    </button>
+                </div>
+
+                <p class="muted">
+                    Manage your local investigator profile
+                    and application PIN.
+                </p>
+
+                <h4>Investigator Information</h4>
+
+                <form id="settings-name-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label for="settings-first-name">
+                                First name
+                            </label>
+
+                            <input id="settings-first-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+
+                        <div class="form-field">
+                            <label for="settings-last-name">
+                                Last name
+                            </label>
+
+                            <input id="settings-last-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+                    </div>
+
+                    <button id="settings-name-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Save Investigator Information
+                    </button>
+                </form>
+
+                <div class="settings-divider"></div>
+
+                <h4>Application Security</h4>
+
+                <form id="settings-pin-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-field">
+                        <label for="settings-current-pin">
+                            Current PIN
+                        </label>
+
+                        <input id="settings-current-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="off"
+                               required>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="settings-new-pin">
+                            New PIN
+                        </label>
+
+                        <input id="settings-new-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="settings-confirm-pin">
+                            Confirm new PIN
+                        </label>
+
+                        <input id="settings-confirm-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+                    </div>
+
+                    <label class="checkbox-field">
+                        <input id="settings-show-pin"
+                               type="checkbox">
+                        Show PINs
+                    </label>
+
+                    <button id="settings-pin-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Change Application PIN
+                    </button>
+                </form>
+
+                <p class="privacy-note">
+                    Your new PIN will be required the next
+                    time your session expires.
+                </p>
+
+                <p id="settings-error"
+                   class="form-error"
+                   role="alert"
+                   hidden></p>
+
+                <p id="settings-success"
+                   class="form-success"
+                   role="status"
+                   hidden></p>
+            </section>
+
+            <div class="notice" role="status">
+                <h3>Workspace locked</h3>
+
+                <p id="application-status">
+                    Initializing application interface...
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <footer class="app-footer">
+        <span>DFIR-Timeline</span>
+        <span>Local investigation workspace</span>
+    </footer>
+</body>
+</html>

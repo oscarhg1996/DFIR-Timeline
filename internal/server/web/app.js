@@ -1,0 +1,1330 @@
+"use strict";
+
+(() => {
+    const applicationStatus = document.getElementById(
+        "application-status"
+    );
+
+    const sessionStatus = document.getElementById(
+        "session-status"
+    );
+
+    const workspaceStatus = document.querySelector(
+        ".notice h3"
+    );
+
+    const notice = document.querySelector(".notice");
+
+    const SESSION_STORAGE_KEY = "dfir-timeline.session-token";
+
+    let sessionToken = null;
+
+    const profileUI = {
+        setup: document.getElementById("profile-setup"),
+        form: document.getElementById("profile-form"),
+        firstName: document.getElementById("first-name"),
+        lastName: document.getElementById("last-name"),
+        pin: document.getElementById("profile-pin"),
+        confirmPIN: document.getElementById("confirm-pin"),
+        showPIN: document.getElementById("show-pin"),
+        error: document.getElementById("profile-error"),
+        submit: document.getElementById("profile-submit"),
+        workspace: document.getElementById("investigator-workspace"),
+        investigator: document.getElementById("investigator-name")
+    };
+
+    const settingsUI = {
+        open: document.getElementById("settings-open"),
+        close: document.getElementById("settings-close"),
+        section: document.getElementById("investigator-settings"),
+        nameForm: document.getElementById("settings-name-form"),
+        pinForm: document.getElementById("settings-pin-form"),
+        firstName: document.getElementById("settings-first-name"),
+        lastName: document.getElementById("settings-last-name"),
+        currentPIN: document.getElementById("settings-current-pin"),
+        newPIN: document.getElementById("settings-new-pin"),
+        confirmPIN: document.getElementById("settings-confirm-pin"),
+        showPIN: document.getElementById("settings-show-pin"),
+        nameSubmit: document.getElementById("settings-name-submit"),
+        pinSubmit: document.getElementById("settings-pin-submit"),
+        error: document.getElementById("settings-error"),
+        success: document.getElementById("settings-success")
+    };
+
+    let currentInvestigator = null;
+    let settingsPending = false;
+
+    function clearSettingsPINs() {
+        for (const field of [
+            settingsUI.currentPIN,
+            settingsUI.newPIN,
+            settingsUI.confirmPIN
+        ]) {
+            field.value = "";
+            field.type = "password";
+        }
+
+        settingsUI.showPIN.checked = false;
+    }
+
+    function clearSettingsMessages() {
+        settingsUI.error.textContent = "";
+        settingsUI.error.hidden = true;
+
+        settingsUI.success.textContent = "";
+        settingsUI.success.hidden = true;
+    }
+
+    function showSettingsError(message) {
+        clearSettingsMessages();
+
+        settingsUI.error.textContent = message;
+        settingsUI.error.hidden = false;
+    }
+
+    function showSettingsSuccess(message) {
+        clearSettingsMessages();
+
+        settingsUI.success.textContent = message;
+        settingsUI.success.hidden = false;
+    }
+
+    function setSettingsPending(pending) {
+        settingsPending = pending;
+
+        const disabled =
+            pending || settingsUI.section.hidden;
+
+        settingsUI.nameSubmit.disabled = disabled;
+        settingsUI.pinSubmit.disabled = disabled;
+
+        settingsUI.close.disabled = pending;
+        settingsUI.open.disabled =
+            pending || currentInvestigator === null;
+
+        for (const field of [
+            settingsUI.firstName,
+            settingsUI.lastName,
+            settingsUI.currentPIN,
+            settingsUI.newPIN,
+            settingsUI.confirmPIN,
+            settingsUI.showPIN
+        ]) {
+            field.disabled = disabled;
+        }
+    }
+
+    function hideSettingsInterface() {
+        settingsUI.section.hidden = true;
+
+        settingsUI.firstName.value = "";
+        settingsUI.lastName.value = "";
+
+        clearSettingsPINs();
+        clearSettingsMessages();
+
+        setSettingsPending(false);
+    }
+
+    function resetSettings() {
+        currentInvestigator = null;
+
+        hideSettingsInterface();
+
+        settingsUI.open.hidden = true;
+        settingsUI.open.disabled = true;
+    }
+
+    function openSettings() {
+        if (
+            sessionToken === null ||
+            currentInvestigator === null ||
+            settingsPending ||
+            !settingsUI.section.hidden
+        ) {
+            return;
+        }
+
+        clearSettingsPINs();
+        clearSettingsMessages();
+
+        settingsUI.firstName.value =
+            currentInvestigator.first_name;
+
+        settingsUI.lastName.value =
+            currentInvestigator.last_name;
+
+        profileUI.workspace.hidden = true;
+        settingsUI.section.hidden = false;
+        settingsUI.open.hidden = true;
+
+        setSettingsPending(false);
+    }
+
+    function closeSettings() {
+        if (settingsPending) {
+            return;
+        }
+
+        hideSettingsInterface();
+
+        if (
+            sessionToken !== null &&
+            currentInvestigator !== null
+        ) {
+            profileUI.workspace.hidden = false;
+            settingsUI.open.hidden = false;
+            settingsUI.open.disabled = false;
+        }
+    }
+
+    function canSubmitSettings() {
+        return sessionToken !== null &&
+            currentInvestigator !== null &&
+            !settingsPending &&
+            !settingsUI.section.hidden;
+    }
+
+    async function submitSettingsName(event) {
+        event.preventDefault();
+
+        if (!canSubmitSettings()) {
+            return;
+        }
+
+        clearSettingsMessages();
+
+        const firstName =
+            settingsUI.firstName.value.trim();
+
+        const lastName =
+            settingsUI.lastName.value.trim();
+
+        if (!firstName || !lastName) {
+            showSettingsError(
+                "Enter your first and last name."
+            );
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        setSettingsPending(true);
+
+        try {
+            const response = await profileRequest(
+                "/api/profile/name",
+                "PUT",
+                {
+                    first_name: firstName,
+                    last_name: lastName
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status === 401) {
+                offerSessionRecovery();
+                return;
+            }
+
+            if (response.status === 409) {
+                lockWorkspace(
+                    "Investigator profile unavailable. Restart the application."
+                );
+                return;
+            }
+
+            if (response.status !== 200) {
+                showSettingsError(
+                    "Unable to update investigator information."
+                );
+                return;
+            }
+
+            const data = await response.json();
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (!validProfileResponse(data)) {
+                throw new Error("Invalid settings response");
+            }
+
+            currentInvestigator = {
+                first_name: data.investigator.first_name,
+                last_name: data.investigator.last_name
+            };
+
+            profileUI.investigator.textContent =
+                currentInvestigator.first_name + " " +
+                currentInvestigator.last_name;
+
+            settingsUI.firstName.value =
+                currentInvestigator.first_name;
+
+            settingsUI.lastName.value =
+                currentInvestigator.last_name;
+
+            showSettingsSuccess(
+                "Investigator information saved."
+            );
+
+        } catch {
+            if (sessionToken === activeToken) {
+                showSettingsError(
+                    "Unable to verify name update. Restart the application if needed."
+                );
+            }
+        } finally {
+            if (sessionToken === activeToken) {
+                setSettingsPending(false);
+            }
+        }
+    }
+
+    async function submitSettingsPIN(event) {
+        event.preventDefault();
+
+        if (!canSubmitSettings()) {
+            return;
+        }
+
+        clearSettingsMessages();
+
+        let currentPIN = settingsUI.currentPIN.value;
+        let newPIN = settingsUI.newPIN.value;
+        let confirmPIN = settingsUI.confirmPIN.value;
+
+        clearSettingsPINs();
+
+        if (
+            !/^[0-9]{4,12}$/.test(currentPIN) ||
+            !/^[0-9]{4,12}$/.test(newPIN)
+        ) {
+            showSettingsError(
+                "PINs must contain 4 to 12 digits."
+            );
+            return;
+        }
+
+        if (newPIN !== confirmPIN) {
+            showSettingsError(
+                "New PINs do not match."
+            );
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        setSettingsPending(true);
+
+        try {
+            const response = await profileRequest(
+                "/api/profile/pin",
+                "PUT",
+                {
+                    current_pin: currentPIN,
+                    new_pin: newPIN,
+                    confirm_pin: confirmPIN
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status === 401) {
+                offerSessionRecovery();
+                return;
+            }
+
+            if (response.status === 403) {
+                showSettingsError(
+                    "Current PIN is incorrect or the request was forbidden."
+                );
+                return;
+            }
+
+            if (response.status === 409) {
+                lockWorkspace(
+                    "Investigator profile unavailable. Restart the application."
+                );
+                return;
+            }
+
+            if (response.status !== 204) {
+                showSettingsError(
+                    "Unable to confirm PIN update."
+                );
+                return;
+            }
+
+            showSettingsSuccess(
+                "Application PIN updated successfully."
+            );
+
+        } catch {
+            if (sessionToken === activeToken) {
+                showSettingsError(
+                    "Unable to confirm PIN update. The change may have been saved."
+                );
+            }
+        } finally {
+            currentPIN = "";
+            newPIN = "";
+            confirmPIN = "";
+
+            if (sessionToken === activeToken) {
+                clearSettingsPINs();
+                setSettingsPending(false);
+            }
+        }
+    }
+
+    let profilePending = false;
+    let profilePreviouslyLoaded = false;
+    let recoveryPending = false;
+
+    const unlockUI = {
+        section: document.getElementById("session-unlock"),
+        form: document.getElementById("unlock-form"),
+        pin: document.getElementById("unlock-pin"),
+        showPIN: document.getElementById("unlock-show-pin"),
+        error: document.getElementById("unlock-error"),
+        submit: document.getElementById("unlock-submit")
+    };
+
+    class SessionRejected extends Error {}
+
+    function clearUnlockPIN() {
+        unlockUI.pin.value = "";
+        unlockUI.pin.type = "password";
+        unlockUI.showPIN.checked = false;
+    }
+
+    function hideUnlockInterface() {
+        clearUnlockPIN();
+
+        unlockUI.section.hidden = true;
+        unlockUI.submit.disabled = true;
+        unlockUI.error.hidden = true;
+        unlockUI.error.textContent = "";
+    }
+
+    function showUnlockError(message) {
+        unlockUI.error.textContent = message;
+        unlockUI.error.hidden = false;
+    }
+
+    function offerSessionRecovery() {
+        lockWorkspace(
+            "Session expired or unavailable."
+        );
+
+        if (!profilePreviouslyLoaded) {
+            applicationStatus.textContent =
+                "Session expired. Restart the application.";
+            return;
+        }
+
+        unlockUI.section.hidden = false;
+        unlockUI.submit.disabled = false;
+
+        applicationStatus.textContent =
+            "Session expired or unavailable. Enter your PIN to continue.";
+    }
+
+    async function submitUnlock(event) {
+        event.preventDefault();
+
+        if (
+            recoveryPending ||
+            sessionToken !== null ||
+            unlockUI.section.hidden
+        ) {
+            clearUnlockPIN();
+            return;
+        }
+
+        let pin = unlockUI.pin.value;
+
+        clearUnlockPIN();
+
+        unlockUI.error.hidden = true;
+
+        if (!/^[0-9]{4,12}$/.test(pin)) {
+            showUnlockError(
+                "PIN must contain 4 to 12 digits."
+            );
+            return;
+        }
+
+        recoveryPending = true;
+        unlockUI.submit.disabled = true;
+
+        try {
+            const response = await fetch(
+                "/api/session/unlock",
+                {
+                    method: "POST",
+                    mode: "same-origin",
+                    credentials: "omit",
+                    cache: "no-store",
+                    redirect: "error",
+                    referrerPolicy: "no-referrer",
+                    signal: AbortSignal.timeout(10000),
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ pin })
+                }
+            );
+
+            pin = "";
+
+            if (response.status === 401) {
+                showUnlockError(
+                    "PIN rejected. Check your PIN and try again."
+                );
+                return;
+            }
+
+            if (response.status === 503) {
+                showUnlockError(
+                    "Recovery is already processing. Try again."
+                );
+                return;
+            }
+
+            if (response.status === 409) {
+                lockWorkspace(
+                    "Session recovery unavailable. Restart the application."
+                );
+                return;
+            }
+
+            if (response.status !== 200) {
+                lockWorkspace(
+                    "Unable to recover session. Restart the application."
+                );
+                return;
+            }
+
+            const result = await response.json();
+
+            if (
+                !result ||
+                !isValidCredential(result.session_token)
+            ) {
+                lockWorkspace(
+                    "Invalid recovery response. Restart the application."
+                );
+                return;
+            }
+
+            sessionToken = result.session_token;
+            result.session_token = null;
+
+            const recoveredToken = sessionToken;
+
+            if (!await verifySession()) {
+                lockWorkspace(
+                    "Recovered session could not be verified. Restart the application."
+                );
+                return;
+            }
+
+            const stored = storeSession(sessionToken);
+
+            await unlockWorkspace();
+
+            if (
+                !stored &&
+                sessionToken === recoveredToken
+            ) {
+                applicationStatus.textContent =
+                    "Authenticated. Browser session storage is unavailable.";
+            }
+
+        } catch {
+            lockWorkspace(
+                "Unable to complete session recovery. Restart the application."
+            );
+        } finally {
+            pin = "";
+            clearUnlockPIN();
+
+            recoveryPending = false;
+
+            if (
+                sessionToken === null &&
+                !unlockUI.section.hidden
+            ) {
+                unlockUI.submit.disabled = false;
+            }
+        }
+    }
+
+    function clearProfilePIN() {
+        profileUI.pin.value = "";
+        profileUI.confirmPIN.value = "";
+        profileUI.pin.type = "password";
+        profileUI.confirmPIN.type = "password";
+        profileUI.showPIN.checked = false;
+    }
+
+    function hideProfileInterface() {
+        profileUI.setup.hidden = true;
+        profileUI.workspace.hidden = true;
+        profileUI.investigator.textContent = "";
+        profileUI.firstName.value = "";
+        profileUI.lastName.value = "";
+        profileUI.error.textContent = "";
+        profileUI.error.hidden = true;
+        profileUI.submit.disabled = true;
+
+        clearProfilePIN();
+    }
+
+    function showProfileError(message) {
+        profileUI.error.textContent = message;
+        profileUI.error.hidden = false;
+    }
+
+    function validProfileResponse(data) {
+        return !!data &&
+            data.configured === true &&
+            !!data.investigator &&
+            typeof data.investigator.first_name === "string" &&
+            typeof data.investigator.last_name === "string" &&
+            data.investigator.first_name.trim().length > 0 &&
+            data.investigator.last_name.trim().length > 0;
+    }
+
+    function showInvestigator(data) {
+        if (!validProfileResponse(data)) {
+            throw new Error("Invalid profile response");
+        }
+
+        hideProfileInterface();
+
+        profileUI.investigator.textContent =
+            data.investigator.first_name + " " +
+            data.investigator.last_name;
+
+        profileUI.workspace.hidden = false;
+        profilePreviouslyLoaded = true;
+
+        currentInvestigator = {
+            first_name: data.investigator.first_name,
+            last_name: data.investigator.last_name
+        };
+
+        settingsUI.open.hidden = false;
+        settingsUI.open.disabled = false;
+
+        workspaceStatus.textContent = "Workspace unlocked";
+        applicationStatus.textContent =
+            "Investigator profile loaded. Workspace ready.";
+    }
+
+    async function profileRequest(path, method, data) {
+        const headers = {
+            "Authorization": "Bearer " + sessionToken
+        };
+
+        const options = {
+            method,
+            mode: "same-origin",
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+            signal: AbortSignal.timeout(10000),
+            headers
+        };
+
+        if (data !== undefined) {
+            headers["Content-Type"] = "application/json";
+            options.body = JSON.stringify(data);
+        }
+
+        return fetch(path, options);
+    }
+
+    async function loadInvestigatorProfile() {
+        const activeToken = sessionToken;
+
+        workspaceStatus.textContent = "Loading profile";
+        applicationStatus.textContent =
+            "Loading local investigator profile...";
+
+        const response = await profileRequest(
+            "/api/profile",
+            "GET"
+        );
+
+        if (sessionToken !== activeToken) {
+            return;
+        }
+
+        if (response.status !== 200) {
+            throw new Error("Profile retrieval failed");
+        }
+
+        const data = await response.json();
+
+        if (sessionToken !== activeToken) {
+            return;
+        }
+
+        if (data && data.configured === false &&
+            data.investigator === undefined) {
+            profileUI.setup.hidden = false;
+            profileUI.submit.disabled = false;
+
+            workspaceStatus.textContent = "Profile setup required";
+            applicationStatus.textContent =
+                "Create your investigator profile to continue.";
+
+            return;
+        }
+
+        showInvestigator(data);
+    }
+
+    async function submitProfile(event) {
+        event.preventDefault();
+
+        if (sessionToken === null ||
+            profilePending ||
+            profileUI.setup.hidden) {
+            return;
+        }
+
+        profileUI.error.hidden = true;
+
+        let firstName = profileUI.firstName.value.trim();
+        let lastName = profileUI.lastName.value.trim();
+        let pin = profileUI.pin.value;
+        let confirmPIN = profileUI.confirmPIN.value;
+
+        clearProfilePIN();
+
+        if (!firstName || !lastName) {
+            showProfileError(
+                "Enter your first and last name."
+            );
+            return;
+        }
+
+        if (!/^[0-9]{4,12}$/.test(pin)) {
+            showProfileError(
+                "PIN must contain 4 to 12 digits."
+            );
+            return;
+        }
+
+        if (pin !== confirmPIN) {
+            showProfileError("PINs do not match.");
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        profilePending = true;
+        profileUI.submit.disabled = true;
+
+        try {
+            const response = await profileRequest(
+                "/api/profile/setup",
+                "POST",
+                {
+                    first_name: firstName,
+                    last_name: lastName,
+                    pin,
+                    confirm_pin: confirmPIN
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status === 401) {
+                lockWorkspace(
+                    "Session expired. Restart the application."
+                );
+                return;
+            }
+
+            if (response.status === 409) {
+                await loadInvestigatorProfile();
+                return;
+            }
+
+            if (response.status !== 201) {
+                showProfileError(
+                    "Unable to create profile. Check your information and retry."
+                );
+                return;
+            }
+
+            const data = await response.json();
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            showInvestigator(data);
+        } catch {
+            if (sessionToken === activeToken) {
+                showProfileError(
+                    "Unable to save or verify profile. Retry setup."
+                );
+            }
+        } finally {
+            pin = "";
+            confirmPIN = "";
+            if (sessionToken === activeToken) {
+                profilePending = false;
+            }
+
+            if (sessionToken === activeToken &&
+                !profileUI.setup.hidden) {
+                profileUI.submit.disabled = false;
+            }
+        }
+    }
+
+    const SESSION_CHECK_INTERVAL = 30000;
+
+    let sessionMonitor = null;
+
+    const ACTIVITY_INTERVAL = 60000;
+
+    const ACTIVITY_EVENTS = [
+        "pointerdown",
+        "keydown",
+        "input",
+        "wheel"
+    ];
+
+    let activityTracking = false;
+    let activityPending = false;
+    let lastActivityNotification = null;
+
+    function startActivityTracking() {
+        if (activityTracking || sessionToken === null) {
+            return;
+        }
+
+        for (const eventName of ACTIVITY_EVENTS) {
+            document.addEventListener(
+                eventName,
+                recordInvestigatorActivity,
+                { capture: true, passive: true }
+            );
+        }
+
+        activityTracking = true;
+    }
+
+    function stopActivityTracking() {
+        if (activityTracking) {
+            for (const eventName of ACTIVITY_EVENTS) {
+                document.removeEventListener(
+                    eventName,
+                    recordInvestigatorActivity,
+                    true
+                );
+            }
+        }
+
+        activityTracking = false;
+        lastActivityNotification = null;
+    }
+
+    async function recordInvestigatorActivity(event) {
+        if (
+            !activityTracking ||
+            sessionToken === null ||
+            event.isTrusted !== true ||
+            document.visibilityState !== "visible" ||
+            activityPending
+        ) {
+            return;
+        }
+
+        const now = window.performance.now();
+
+        if (
+            lastActivityNotification !== null &&
+            now - lastActivityNotification < ACTIVITY_INTERVAL
+        ) {
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        activityPending = true;
+        lastActivityNotification = now;
+
+        try {
+            const response = await fetch(
+                "/api/session/activity",
+                {
+                    method: "POST",
+                    mode: "same-origin",
+                    credentials: "omit",
+                    cache: "no-store",
+                    redirect: "error",
+                    referrerPolicy: "no-referrer",
+                    signal: AbortSignal.timeout(10000),
+                    headers: {
+                        "Authorization": "Bearer " + activeToken
+                    }
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status === 401) {
+                offerSessionRecovery();
+                return;
+            }
+
+            if (response.status !== 204) {
+                lockWorkspace(
+                    "Session expired or unavailable. Restart the application to authenticate."
+                );
+            }
+        } catch {
+            if (sessionToken === activeToken) {
+                lockWorkspace(
+                    "Unable to verify session activity. Restart the application."
+                );
+            }
+        } finally {
+            if (sessionToken === activeToken) {
+                activityPending = false;
+            }
+        }
+    }
+
+    function stopSessionMonitoring() {
+        if (sessionMonitor !== null) {
+            window.clearTimeout(sessionMonitor);
+            sessionMonitor = null;
+        }
+    }
+
+    function startSessionMonitoring() {
+        stopSessionMonitoring();
+
+        if (sessionToken === null) {
+            return;
+        }
+
+        sessionMonitor = window.setTimeout(
+            monitorSession,
+            SESSION_CHECK_INTERVAL
+        );
+    }
+
+    async function monitorSession() {
+        sessionMonitor = null;
+
+        if (sessionToken === null) {
+            return;
+        }
+
+        const monitoredToken = sessionToken;
+
+        let verified = false;
+
+        try {
+            verified = await verifySession(true);
+        } catch (error) {
+            if (sessionToken !== monitoredToken) {
+                return;
+            }
+
+            if (error instanceof SessionRejected) {
+                offerSessionRecovery();
+                return;
+            }
+
+            verified = false;
+        }
+
+        if (sessionToken !== monitoredToken) {
+            return;
+        }
+
+        if (!verified) {
+            lockWorkspace(
+                "Session expired or unavailable. Restart the application to authenticate."
+            );
+            return;
+        }
+
+        startSessionMonitoring();
+    }
+
+    function clearStoredSession() {
+        try {
+            window.sessionStorage.removeItem(
+                SESSION_STORAGE_KEY
+            );
+
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function readStoredSession() {
+        try {
+            const token = window.sessionStorage.getItem(
+                SESSION_STORAGE_KEY
+            );
+
+            if (token === null) {
+                return null;
+            }
+
+            if (!isValidCredential(token)) {
+                clearStoredSession();
+                return null;
+            }
+
+            return token;
+        } catch {
+            return null;
+        }
+    }
+
+    function storeSession(token) {
+        if (!isValidCredential(token)) {
+            return false;
+        }
+
+        try {
+            window.sessionStorage.setItem(
+                SESSION_STORAGE_KEY,
+                token
+            );
+
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function lockWorkspace(message) {
+        resetSettings();
+        hideUnlockInterface();
+        activityPending = false;
+        profilePending = false;
+        hideProfileInterface();
+        stopActivityTracking();
+        stopSessionMonitoring();
+        clearStoredSession();
+        sessionToken = null;
+
+        sessionStatus.textContent = "Not authenticated";
+        workspaceStatus.textContent = "Workspace locked";
+        applicationStatus.textContent = message;
+
+        sessionStatus.classList.remove("authenticated");
+        notice.classList.remove("authenticated");
+    }
+
+    async function unlockWorkspace() {
+        hideUnlockInterface();
+        sessionStatus.textContent = "Authenticated";
+        workspaceStatus.textContent = "Loading profile";
+
+        applicationStatus.textContent =
+            "Application session successfully authenticated and verified.";
+
+        sessionStatus.classList.add("authenticated");
+        notice.classList.add("authenticated");
+
+        startActivityTracking();
+
+        startSessionMonitoring();
+
+        await loadInvestigatorProfile();
+    }
+
+    function isValidCredential(value) {
+        return typeof value === "string" &&
+            value.length === 43 &&
+            /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value);
+    }
+
+    async function verifySession(reportRejection = false) {
+        const response = await fetch(
+            "/api/session/status",
+            {
+                method: "GET",
+                mode: "same-origin",
+                credentials: "omit",
+                cache: "no-store",
+                redirect: "error",
+                referrerPolicy: "no-referrer",
+                signal: AbortSignal.timeout(10000),
+                headers: {
+                    "Authorization": "Bearer " + sessionToken
+                }
+            }
+        );
+
+        if (response.status === 401 && reportRejection) {
+            throw new SessionRejected();
+        }
+
+        if (response.status !== 200) {
+            return false;
+        }
+
+        const status = await response.json();
+
+        return !!status && status.authenticated === true;
+    }
+
+    async function restoreSession() {
+        sessionToken = readStoredSession();
+
+        if (sessionToken === null) {
+            lockWorkspace(
+                "Session authentication is required. Restart the application to authenticate."
+            );
+            return;
+        }
+
+        applicationStatus.textContent =
+            "Verifying existing session...";
+
+        try {
+            if (!await verifySession()) {
+                lockWorkspace(
+                    "Session expired or invalid. Restart the application."
+                );
+                return;
+            }
+
+            await unlockWorkspace();
+
+        } catch {
+            lockWorkspace(
+                "Unable to verify existing session. Restart the application."
+            );
+        }
+    }
+
+    async function authenticate() {
+        let fragment = window.location.hash;
+
+        if (fragment !== "") {
+            try {
+                window.history.replaceState(
+                    null,
+                    "",
+                    window.location.pathname +
+                        window.location.search
+                );
+            } catch {
+                lockWorkspace(
+                    "Unable to remove launch credential. Restart the application."
+                );
+                return;
+            }
+        }
+
+        if (fragment === "") {
+            await restoreSession();
+            return;
+        }
+
+        clearStoredSession();
+
+        const prefix = "#launch_token=";
+
+        if (!fragment.startsWith(prefix)) {
+            lockWorkspace("Invalid application launch.");
+            return;
+        }
+
+        let launchToken = fragment.slice(prefix.length);
+        fragment = "";
+
+        if (!isValidCredential(launchToken)) {
+            lockWorkspace("Invalid application launch credential.");
+            return;
+        }
+
+        applicationStatus.textContent =
+            "Establishing authenticated session...";
+
+        try {
+            const exchangeResponse = await fetch(
+                "/api/session/exchange",
+                {
+                    method: "POST",
+                    mode: "same-origin",
+                    credentials: "omit",
+                    cache: "no-store",
+                    redirect: "error",
+                    referrerPolicy: "no-referrer",
+                    signal: AbortSignal.timeout(10000),
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        launch_token: launchToken
+                    })
+                }
+            );
+
+            launchToken = "";
+
+            if (exchangeResponse.status !== 200) {
+                lockWorkspace(
+                    "Session authentication failed. Restart the application."
+                );
+                return;
+            }
+
+            const exchange = await exchangeResponse.json();
+
+            if (
+                !exchange ||
+                !isValidCredential(exchange.session_token)
+            ) {
+                lockWorkspace(
+                    "Invalid session response. Restart the application."
+                );
+                return;
+            }
+
+            sessionToken = exchange.session_token;
+            exchange.session_token = null;
+
+            if (!await verifySession()) {
+                lockWorkspace(
+                    "Session verification failed. Restart the application."
+                );
+                return;
+            }
+
+            const stored = storeSession(sessionToken);
+            const authenticatedToken = sessionToken;
+
+            await unlockWorkspace();
+
+            if (!stored && sessionToken === authenticatedToken) {
+                applicationStatus.textContent =
+                    "Authenticated. Session recovery is unavailable because browser storage could not be written.";
+            }
+
+        } catch {
+            lockWorkspace(
+                "Unable to establish an authenticated session. Restart the application."
+            );
+        } finally {
+            launchToken = "";
+        }
+    }
+
+    if (
+        !applicationStatus ||
+        !sessionStatus ||
+        !workspaceStatus ||
+        !notice
+    ) {
+        return;
+    }
+
+    if (
+        Object.values(profileUI).some(element => !element) ||
+        Object.values(unlockUI).some(element => !element) ||
+        Object.values(settingsUI).some(element => !element)
+    ) {
+        return;
+    }
+
+    profileUI.form.addEventListener(
+        "submit",
+        submitProfile
+    );
+
+    profileUI.showPIN.addEventListener(
+        "change",
+        () => {
+            const type = profileUI.showPIN.checked
+                ? "text"
+                : "password";
+
+            profileUI.pin.type = type;
+            profileUI.confirmPIN.type = type;
+        }
+    );
+
+    unlockUI.form.addEventListener(
+        "submit",
+        submitUnlock
+    );
+
+    unlockUI.showPIN.addEventListener(
+        "change",
+        () => {
+            unlockUI.pin.type = unlockUI.showPIN.checked
+                ? "text"
+                : "password";
+        }
+    );
+
+    settingsUI.open.addEventListener(
+        "click",
+        openSettings
+    );
+
+    settingsUI.close.addEventListener(
+        "click",
+        closeSettings
+    );
+
+    settingsUI.nameForm.addEventListener(
+        "submit",
+        submitSettingsName
+    );
+
+    settingsUI.pinForm.addEventListener(
+        "submit",
+        submitSettingsPIN
+    );
+
+    settingsUI.showPIN.addEventListener(
+        "change",
+        () => {
+            const type = settingsUI.showPIN.checked
+                ? "text"
+                : "password";
+
+            settingsUI.currentPIN.type = type;
+            settingsUI.newPIN.type = type;
+            settingsUI.confirmPIN.type = type;
+        }
+    );
+
+    authenticate();
+})();
