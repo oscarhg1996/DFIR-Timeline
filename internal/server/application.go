@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"net"
 	"net/http"
@@ -39,9 +40,42 @@ func NewApplicationServerWithProfile(
 	return newApplicationServer(expectedHost, store)
 }
 
+// NewApplicationServerWithWorkspace enables investigator
+// profile and incident management functionality.
+// The caller retains ownership of both stores.
+func NewApplicationServerWithWorkspace(
+	expectedHost string,
+	profileStore *profile.Store,
+	incidentStore *incident.Store,
+) (*ApplicationServer, error) {
+	if profileStore == nil {
+		return nil, errors.New("profile store unavailable")
+	}
+
+	if incidentStore == nil {
+		return nil, errors.New("incident store unavailable")
+	}
+
+	return newWorkspaceApplicationServer(
+		expectedHost,
+		profileStore,
+		incidentStore,
+	)
+}
+
 func newApplicationServer(
 	expectedHost string,
 	store *profile.Store,
+) (*ApplicationServer, error) {
+	return newWorkspaceApplicationServer(
+		expectedHost, store, nil,
+	)
+}
+
+func newWorkspaceApplicationServer(
+	expectedHost string,
+	store *profile.Store,
+	incidentStore *incident.Store,
 ) (*ApplicationServer, error) {
 	manager, err := newSessionManager()
 	if err != nil {
@@ -49,10 +83,11 @@ func newApplicationServer(
 	}
 
 	return &ApplicationServer{
-		httpServer: newProfileSessionServer(
+		httpServer: newWorkspaceSessionServer(
 			expectedHost,
 			manager,
 			store,
+			incidentStore,
 		),
 		sessions:     manager,
 		expectedHost: expectedHost,

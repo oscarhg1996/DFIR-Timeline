@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"net"
 	"net/http"
@@ -29,6 +30,17 @@ func newProfileSessionServer(
 	expectedHost string,
 	manager *sessionManager,
 	store *profile.Store,
+) *http.Server {
+	return newWorkspaceSessionServer(
+		expectedHost, manager, store, nil,
+	)
+}
+
+func newWorkspaceSessionServer(
+	expectedHost string,
+	manager *sessionManager,
+	store *profile.Store,
+	incidentStore *incident.Store,
 ) *http.Server {
 	mux := http.NewServeMux()
 
@@ -66,6 +78,14 @@ func newProfileSessionServer(
 			manager,
 			store,
 			"http://"+expectedHost,
+		)
+	}
+
+	if incidentStore != nil {
+		registerIncidentRoutes(
+			mux,
+			manager,
+			incidentStore,
 		)
 	}
 
