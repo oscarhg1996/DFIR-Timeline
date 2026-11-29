@@ -404,12 +404,11 @@ func TestIncidentAPIStorageUnavailable(t *testing.T) {
 	}
 }
 
-func TestIncidentAPIReadOnly(t *testing.T) {
+func TestIncidentAPIRejectsUnsupportedMutations(t *testing.T) {
 	f := newIncidentAPIFixture(t)
 
 	for _, method := range []string{
 		http.MethodPost,
-		http.MethodPut,
 		http.MethodPatch,
 		http.MethodDelete,
 	} {

@@ -41,4 +41,16 @@ func registerIncidentRoutes(
 			),
 		),
 	)
+
+	mux.Handle(
+		"PUT /api/incidents/{id}",
+		requirePassiveSession(
+			manager,
+			updateIncidentHandler(
+				store,
+				profileStore,
+				expectedOrigin,
+			),
+		),
+	)
 }
