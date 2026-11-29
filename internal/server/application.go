@@ -6,15 +6,14 @@ import (
 	"net/http"
 )
 
-// ApplicationServer owns the HTTP server and its
-// associated session security state.
+// ApplicationServer manages the HTTP server and
+// its associated session lifecycle.
 type ApplicationServer struct {
-	httpServer *http.Server
-	sessions   *sessionManager
+	httpServer   *http.Server
+	sessions     *sessionManager
+	expectedHost string
 }
 
-// NewApplicationServer initializes a session-enabled
-// application server.
 func NewApplicationServer(
 	expectedHost string,
 ) (*ApplicationServer, error) {
@@ -24,12 +23,15 @@ func NewApplicationServer(
 	}
 
 	return &ApplicationServer{
-		httpServer: newSessionServer(expectedHost, manager),
-		sessions:   manager,
+		httpServer: newSessionServer(
+			expectedHost,
+			manager,
+		),
+		sessions:     manager,
+		expectedHost: expectedHost,
 	}, nil
 }
 
-// Serve starts accepting HTTP requests.
 func (s *ApplicationServer) Serve(
 	listener net.Listener,
 ) error {
@@ -38,8 +40,6 @@ func (s *ApplicationServer) Serve(
 	return s.httpServer.Serve(listener)
 }
 
-// Shutdown revokes credentials and gracefully
-// shuts down the HTTP server.
 func (s *ApplicationServer) Shutdown(
 	ctx context.Context,
 ) error {

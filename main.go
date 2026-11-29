@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oscarhg1996/DFIR-Timeline/internal/browser"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
 )
 
@@ -38,11 +39,22 @@ func run() error {
 	)
 	defer stop()
 
-	return runApplication(ctx)
+	return runApplication(ctx, browser.Open)
 }
 
 // runApplication manages the application server lifecycle.
-func runApplication(ctx context.Context) error {
+func runApplication(
+	ctx context.Context,
+	launchBrowser func(string) error,
+) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	if launchBrowser == nil {
+		return errors.New("browser launcher unavailable")
+	}
+
 	listener, err := server.NewListener()
 	if err != nil {
 		return fmt.Errorf("create listener: %w", err)
@@ -62,8 +74,22 @@ func runApplication(ctx context.Context) error {
 		serverErrors <- app.Serve(listener)
 	}()
 
-	fmt.Printf("Listening on http://%s\n", listener.Addr())
+	target := fmt.Sprintf(
+		"http://%s/",
+		listener.Addr().String(),
+	)
+
+	fmt.Printf("Listening on %s\n", target)
 	fmt.Println("Press Ctrl+C to stop the application.")
+
+	if ctx.Err() == nil {
+		if err := launchBrowser(target); err != nil {
+			log.Print(
+				"Automatic browser launch failed. " +
+					"Open the displayed local URL manually.",
+			)
+		}
+	}
 
 	select {
 	case err := <-serverErrors:
