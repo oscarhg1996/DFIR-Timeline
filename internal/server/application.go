@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"net"
 	"net/http"
 )
@@ -22,15 +23,36 @@ type ApplicationServer struct {
 func NewApplicationServer(
 	expectedHost string,
 ) (*ApplicationServer, error) {
+	return newApplicationServer(expectedHost, nil)
+}
+
+// NewApplicationServerWithProfile enables persistent
+// investigator profile functionality.
+func NewApplicationServerWithProfile(
+	expectedHost string,
+	store *profile.Store,
+) (*ApplicationServer, error) {
+	if store == nil {
+		return nil, errors.New("profile store unavailable")
+	}
+
+	return newApplicationServer(expectedHost, store)
+}
+
+func newApplicationServer(
+	expectedHost string,
+	store *profile.Store,
+) (*ApplicationServer, error) {
 	manager, err := newSessionManager()
 	if err != nil {
 		return nil, err
 	}
 
 	return &ApplicationServer{
-		httpServer: newSessionServer(
+		httpServer: newProfileSessionServer(
 			expectedHost,
 			manager,
+			store,
 		),
 		sessions:     manager,
 		expectedHost: expectedHost,

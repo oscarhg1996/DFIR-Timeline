@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"net"
 	"net/http"
 	"time"
@@ -16,6 +17,18 @@ func NewListener() (net.Listener, error) {
 func newSessionServer(
 	expectedHost string,
 	manager *sessionManager,
+) *http.Server {
+	return newProfileSessionServer(
+		expectedHost,
+		manager,
+		nil,
+	)
+}
+
+func newProfileSessionServer(
+	expectedHost string,
+	manager *sessionManager,
+	store *profile.Store,
 ) *http.Server {
 	mux := http.NewServeMux()
 
@@ -46,6 +59,15 @@ func newSessionServer(
 			"http://"+expectedHost,
 		),
 	)
+
+	if store != nil {
+		registerProfileRoutes(
+			mux,
+			manager,
+			store,
+			"http://"+expectedHost,
+		)
+	}
 
 	return newHTTPServer(expectedHost, mux)
 }

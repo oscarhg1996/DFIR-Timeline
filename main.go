@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"log"
 	"net/http"
 	"os"
@@ -39,13 +40,41 @@ func run() error {
 	)
 	defer stop()
 
-	return runApplication(ctx, browser.OpenAuthenticated)
+	directory, err := profile.DefaultDirectory()
+
+	if err != nil {
+		return fmt.Errorf("initialize profile directory: %w", err)
+	}
+
+	store, err := profile.NewStore(directory)
+
+	if err != nil {
+		return fmt.Errorf("initialize profile store: %w", err)
+	}
+
+	return runApplicationWithProfile(
+		ctx,
+		browser.OpenAuthenticated,
+		store,
+	)
 }
 
 // runApplication manages the application server lifecycle.
 func runApplication(
 	ctx context.Context,
 	launchBrowser func(string) error,
+) error {
+	return runApplicationWithProfile(
+		ctx,
+		launchBrowser,
+		nil,
+	)
+}
+
+func runApplicationWithProfile(
+	ctx context.Context,
+	launchBrowser func(string) error,
+	store *profile.Store,
 ) error {
 	if ctx.Err() != nil {
 		return nil
@@ -61,9 +90,18 @@ func runApplication(
 	}
 	defer listener.Close()
 
-	app, err := server.NewApplicationServer(
-		listener.Addr().String(),
-	)
+	var app *server.ApplicationServer
+
+	if store == nil {
+		app, err = server.NewApplicationServer(
+			listener.Addr().String(),
+		)
+	} else {
+		app, err = server.NewApplicationServerWithProfile(
+			listener.Addr().String(),
+			store,
+		)
+	}
 	if err != nil {
 		return fmt.Errorf("initialize application server: %w", err)
 	}

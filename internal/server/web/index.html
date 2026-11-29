@@ -32,6 +32,118 @@
                 analyzing and presenting incident timelines.
             </p>
 
+            <section id="profile-setup" hidden
+                 aria-labelledby="profile-setup-title">
+
+                <h3 id="profile-setup-title">
+                    Create your investigator profile
+                </h3>
+
+                <p class="muted">
+                    Your name will be used in investigation
+                    presentations and reports.
+                </p>
+
+                <form id="profile-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label for="first-name">
+                                First name
+                            </label>
+
+                            <input id="first-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+
+                        <div class="form-field">
+                            <label for="last-name">
+                                Last name
+                            </label>
+
+                            <input id="last-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="profile-pin">
+                            Application PIN
+                        </label>
+
+                        <input id="profile-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+
+                        <small class="muted">
+                            Enter 4 to 12 digits.
+                        </small>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="confirm-pin">
+                            Confirm PIN
+                        </label>
+
+                        <input id="confirm-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+                    </div>
+
+                    <label class="checkbox-field">
+                        <input id="show-pin"
+                               type="checkbox">
+                        Show PIN
+                    </label>
+
+                    <p id="profile-error"
+                       class="form-error"
+                       role="alert"
+                       hidden></p>
+
+                    <button id="profile-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Create Profile and Continue
+                    </button>
+                </form>
+
+                <p class="privacy-note">
+                    Your profile is stored locally.
+                    No cloud account is required.
+                </p>
+            </section>
+
+            <section id="investigator-workspace"
+                     hidden
+                     aria-labelledby="investigator-name">
+
+                <p class="eyebrow">Investigator</p>
+
+                <h3 id="investigator-name"></h3>
+
+                <p class="muted">
+                    Your investigation workspace is ready.
+                </p>
+            </section>
+
             <div class="notice" role="status">
                 <h3>Workspace locked</h3>
 

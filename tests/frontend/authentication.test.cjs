@@ -25,9 +25,39 @@ const validFragment = "#launch_token=" + launchToken;
 
 function createElement(text = "") {
     const classes = new Set();
+    const listeners = new Map();
 
     return {
         textContent: text,
+        value: "",
+        hidden: true,
+        disabled: false,
+        checked: false,
+        type: "password",
+
+        addEventListener(name, callback) {
+            if (!listeners.has(name)) {
+                listeners.set(name, new Set());
+            }
+
+            listeners.get(name).add(callback);
+        },
+
+        async dispatch(name) {
+            const event = {
+                type: name,
+                preventDefault() {}
+            };
+
+            const callbacks = Array.from(
+                listeners.get(name) ?? []
+            );
+
+            await Promise.all(
+                callbacks.map(callback => callback(event))
+            );
+        },
+
         classList: {
             add(value) {
                 classes.add(value);
@@ -76,6 +106,24 @@ async function runFrontend(options = {}) {
     );
 
     const notice = createElement();
+
+    const profileElements = Object.fromEntries(
+        [
+            "profile-setup",
+            "profile-form",
+            "first-name",
+            "last-name",
+            "profile-pin",
+            "confirm-pin",
+            "show-pin",
+            "profile-error",
+            "profile-submit",
+            "investigator-workspace",
+            "investigator-name"
+        ].map(id => [id, createElement()])
+    );
+
+    profileElements["profile-submit"].disabled = true;
 
     const requests = [];
     const historyCalls = [];
@@ -190,6 +238,13 @@ async function runFrontend(options = {}) {
         },
 
         getElementById(id) {
+            if (
+                id !== options.missingElement &&
+                Object.hasOwn(profileElements, id)
+            ) {
+                return profileElements[id];
+            }
+
             if (options.missingElement === id) {
                 return null;
             }
@@ -291,6 +346,19 @@ async function runFrontend(options = {}) {
         },
 
         async fetch(url, requestOptions) {
+            if (
+                url === "/api/profile" &&
+                !options.testProfileWorkflow
+            ) {
+                return createResponse(200, {
+                    configured: true,
+                    investigator: {
+                        first_name: "John",
+                        last_name: "Smith"
+                    }
+                });
+            }
+
             requests.push({
                 url,
                 options: requestOptions,
@@ -362,6 +430,18 @@ async function runFrontend(options = {}) {
         sessionOperations,
         get sessionEntries() {
             return Object.fromEntries(sessionEntries);
+        },
+
+        profileElements,
+
+        async submitProfile(firstName, lastName, pin, confirmPIN) {
+            profileElements["first-name"].value = firstName;
+            profileElements["last-name"].value = lastName;
+            profileElements["profile-pin"].value = pin;
+            profileElements["confirm-pin"].value = confirmPIN;
+
+            await profileElements["profile-form"]
+                .dispatch("submit");
         },
 
         queueResponse(response) {
@@ -1590,4 +1670,550 @@ async () => {
     assert.deepEqual(result.registeredEvents(), []);
     assert.deepEqual(result.pendingTimers(), []);
     assert.deepEqual(result.sessionEntries, {});
+});
+
+function unconfiguredProfileResponse() {
+    return createResponse(200, {
+        configured: false
+    });
+}
+
+function configuredProfileResponse(status = 200) {
+    return createResponse(status, {
+        configured: true,
+        investigator: {
+            first_name: "Jane",
+            last_name: "Doe"
+        }
+    });
+}
+
+async function runProfileSetup() {
+    return runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            unconfiguredProfileResponse()
+        ]
+    });
+}
+
+test("Unauthenticated profile interface remains hidden",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(result.requests.length, 0);
+});
+
+test("First launch displays investigator profile setup",
+async () => {
+    const result = await runProfileSetup();
+
+    assert.equal(
+        result.sessionStatus.textContent,
+        "Authenticated"
+    );
+
+    assert.equal(
+        result.workspaceStatus.textContent,
+        "Profile setup required"
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["profile-submit"].disabled,
+        false
+    );
+
+    assert.equal(result.requests.length, 3);
+});
+
+test("Configured profile loads investigator workspace",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        false
+    );
+});
+
+test("Profile retrieval uses authenticated GET request",
+async () => {
+    const result = await runProfileSetup();
+
+    const request = result.requests[2];
+
+    assert.equal(request.url, "/api/profile");
+    assert.equal(request.options.method, "GET");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(request.options.body, undefined);
+});
+
+test("Valid profile submission opens investigator workspace",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(
+        configuredProfileResponse(201)
+    );
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "0042",
+        "0042"
+    );
+
+    assertUnlocked(result);
+
+    const request = result.requests[3];
+
+    assert.equal(request.url, "/api/profile/setup");
+    assert.equal(request.options.method, "POST");
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        {
+            first_name: "Jane",
+            last_name: "Doe",
+            pin: "0042",
+            confirm_pin: "0042"
+        }
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(
+        result.profileElements["profile-pin"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["confirm-pin"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        false
+    );
+
+    assert.deepEqual(result.sessionEntries, {
+        [SESSION_KEY]: sessionToken
+    });
+});
+
+test("Missing investigator name prevents profile submission",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.submitProfile(
+        "",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(result.requests.length, 3);
+
+    assert.equal(
+        result.profileElements["profile-error"].hidden,
+        false
+    );
+});
+
+test("Invalid PIN prevents profile submission",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "123",
+        "123"
+    );
+
+    assert.equal(result.requests.length, 3);
+
+    assert.match(
+        result.profileElements["profile-error"].textContent,
+        /4 to 12 digits/
+    );
+
+    assert.equal(
+        result.profileElements["profile-pin"].value,
+        ""
+    );
+});
+
+test("Mismatched PINs prevent profile submission",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "5678"
+    );
+
+    assert.equal(result.requests.length, 3);
+
+    assert.match(
+        result.profileElements["profile-error"].textContent,
+        /PINs do not match/
+    );
+});
+
+test("PIN visibility control supports masking",
+async () => {
+    const result = await runProfileSetup();
+
+    const checkbox =
+        result.profileElements["show-pin"];
+
+    checkbox.checked = true;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["profile-pin"].type,
+        "text"
+    );
+
+    assert.equal(
+        result.profileElements["confirm-pin"].type,
+        "text"
+    );
+
+    checkbox.checked = false;
+
+    await checkbox.dispatch("change");
+
+    assert.equal(
+        result.profileElements["profile-pin"].type,
+        "password"
+    );
+
+    assert.equal(
+        result.profileElements["confirm-pin"].type,
+        "password"
+    );
+});
+
+test("Profile storage failure keeps setup available",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(createResponse(500, {}));
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["profile-submit"].disabled,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["profile-error"].hidden,
+        false
+    );
+});
+
+test("Profile retrieval failure prevents workspace access",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            createResponse(500, {})
+        ]
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Malformed investigator response prevents workspace access",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            createResponse(200, {
+                configured: true,
+                investigator: null
+            })
+        ]
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Duplicate profile setup reloads existing profile",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(createResponse(409, {}));
+
+    result.queueResponse(
+        configuredProfileResponse()
+    );
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assertUnlocked(result);
+    assert.equal(result.requests.length, 5);
+});
+
+test("Expired session hides investigator profile",
+async () => {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Expired session clears unfinished profile setup",
+async () => {
+    const result = await runProfileSetup();
+
+    result.profileElements["first-name"].value = "Jane";
+    result.profileElements["last-name"].value = "Doe";
+    result.profileElements["profile-pin"].value = "1234";
+    result.profileElements["confirm-pin"].value = "1234";
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    for (const id of [
+        "first-name",
+        "last-name",
+        "profile-pin",
+        "confirm-pin"
+    ]) {
+        assert.equal(
+            result.profileElements[id].value,
+            ""
+        );
+    }
+
+    assert.equal(
+        result.profileElements["profile-setup"].hidden,
+        true
+    );
+});
+
+test("Late profile response cannot unlock expired session",
+async () => {
+    const result = await runProfileSetup();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    completeResponse(
+        configuredProfileResponse(201)
+    );
+
+    await pending;
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+});
+
+test("Profile submission with expired credential locks workspace",
+async () => {
+    const result = await runProfileSetup();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assertLocked(result);
+    assert.deepEqual(result.sessionEntries, {});
+    assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Pending profile submission prevents duplicate requests",
+async () => {
+    const result = await runProfileSetup();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(
+        result.profileElements["profile-submit"].disabled,
+        true
+    );
+
+    await result.submitProfile(
+        "Jane",
+        "Doe",
+        "1234",
+        "1234"
+    );
+
+    assert.equal(result.requests.length, 4);
+
+    completeResponse(
+        configuredProfileResponse(201)
+    );
+
+    await pending;
+
+    assertUnlocked(result);
 });

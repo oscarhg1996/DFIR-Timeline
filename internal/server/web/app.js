@@ -19,6 +19,243 @@
 
     let sessionToken = null;
 
+    const profileUI = {
+        setup: document.getElementById("profile-setup"),
+        form: document.getElementById("profile-form"),
+        firstName: document.getElementById("first-name"),
+        lastName: document.getElementById("last-name"),
+        pin: document.getElementById("profile-pin"),
+        confirmPIN: document.getElementById("confirm-pin"),
+        showPIN: document.getElementById("show-pin"),
+        error: document.getElementById("profile-error"),
+        submit: document.getElementById("profile-submit"),
+        workspace: document.getElementById("investigator-workspace"),
+        investigator: document.getElementById("investigator-name")
+    };
+
+    let profilePending = false;
+
+    function clearProfilePIN() {
+        profileUI.pin.value = "";
+        profileUI.confirmPIN.value = "";
+        profileUI.pin.type = "password";
+        profileUI.confirmPIN.type = "password";
+        profileUI.showPIN.checked = false;
+    }
+
+    function hideProfileInterface() {
+        profileUI.setup.hidden = true;
+        profileUI.workspace.hidden = true;
+        profileUI.investigator.textContent = "";
+        profileUI.firstName.value = "";
+        profileUI.lastName.value = "";
+        profileUI.error.textContent = "";
+        profileUI.error.hidden = true;
+        profileUI.submit.disabled = true;
+
+        clearProfilePIN();
+    }
+
+    function showProfileError(message) {
+        profileUI.error.textContent = message;
+        profileUI.error.hidden = false;
+    }
+
+    function validProfileResponse(data) {
+        return !!data &&
+            data.configured === true &&
+            !!data.investigator &&
+            typeof data.investigator.first_name === "string" &&
+            typeof data.investigator.last_name === "string" &&
+            data.investigator.first_name.trim().length > 0 &&
+            data.investigator.last_name.trim().length > 0;
+    }
+
+    function showInvestigator(data) {
+        if (!validProfileResponse(data)) {
+            throw new Error("Invalid profile response");
+        }
+
+        hideProfileInterface();
+
+        profileUI.investigator.textContent =
+            data.investigator.first_name + " " +
+            data.investigator.last_name;
+
+        profileUI.workspace.hidden = false;
+
+        workspaceStatus.textContent = "Workspace unlocked";
+        applicationStatus.textContent =
+            "Investigator profile loaded. Workspace ready.";
+    }
+
+    async function profileRequest(path, method, data) {
+        const headers = {
+            "Authorization": "Bearer " + sessionToken
+        };
+
+        const options = {
+            method,
+            mode: "same-origin",
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+            signal: AbortSignal.timeout(10000),
+            headers
+        };
+
+        if (data !== undefined) {
+            headers["Content-Type"] = "application/json";
+            options.body = JSON.stringify(data);
+        }
+
+        return fetch(path, options);
+    }
+
+    async function loadInvestigatorProfile() {
+        const activeToken = sessionToken;
+
+        workspaceStatus.textContent = "Loading profile";
+        applicationStatus.textContent =
+            "Loading local investigator profile...";
+
+        const response = await profileRequest(
+            "/api/profile",
+            "GET"
+        );
+
+        if (sessionToken !== activeToken) {
+            return;
+        }
+
+        if (response.status !== 200) {
+            throw new Error("Profile retrieval failed");
+        }
+
+        const data = await response.json();
+
+        if (sessionToken !== activeToken) {
+            return;
+        }
+
+        if (data && data.configured === false &&
+            data.investigator === undefined) {
+            profileUI.setup.hidden = false;
+            profileUI.submit.disabled = false;
+
+            workspaceStatus.textContent = "Profile setup required";
+            applicationStatus.textContent =
+                "Create your investigator profile to continue.";
+
+            return;
+        }
+
+        showInvestigator(data);
+    }
+
+    async function submitProfile(event) {
+        event.preventDefault();
+
+        if (sessionToken === null ||
+            profilePending ||
+            profileUI.setup.hidden) {
+            return;
+        }
+
+        profileUI.error.hidden = true;
+
+        let firstName = profileUI.firstName.value.trim();
+        let lastName = profileUI.lastName.value.trim();
+        let pin = profileUI.pin.value;
+        let confirmPIN = profileUI.confirmPIN.value;
+
+        clearProfilePIN();
+
+        if (!firstName || !lastName) {
+            showProfileError(
+                "Enter your first and last name."
+            );
+            return;
+        }
+
+        if (!/^[0-9]{4,12}$/.test(pin)) {
+            showProfileError(
+                "PIN must contain 4 to 12 digits."
+            );
+            return;
+        }
+
+        if (pin !== confirmPIN) {
+            showProfileError("PINs do not match.");
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        profilePending = true;
+        profileUI.submit.disabled = true;
+
+        try {
+            const response = await profileRequest(
+                "/api/profile/setup",
+                "POST",
+                {
+                    first_name: firstName,
+                    last_name: lastName,
+                    pin,
+                    confirm_pin: confirmPIN
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status === 401) {
+                lockWorkspace(
+                    "Session expired. Restart the application."
+                );
+                return;
+            }
+
+            if (response.status === 409) {
+                await loadInvestigatorProfile();
+                return;
+            }
+
+            if (response.status !== 201) {
+                showProfileError(
+                    "Unable to create profile. Check your information and retry."
+                );
+                return;
+            }
+
+            const data = await response.json();
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            showInvestigator(data);
+        } catch {
+            if (sessionToken === activeToken) {
+                showProfileError(
+                    "Unable to save or verify profile. Retry setup."
+                );
+            }
+        } finally {
+            pin = "";
+            confirmPIN = "";
+            profilePending = false;
+
+            if (sessionToken === activeToken &&
+                !profileUI.setup.hidden) {
+                profileUI.submit.disabled = false;
+            }
+        }
+    }
+
     const SESSION_CHECK_INTERVAL = 30000;
 
     let sessionMonitor = null;
@@ -231,6 +468,7 @@
     }
 
     function lockWorkspace(message) {
+        hideProfileInterface();
         stopActivityTracking();
         stopSessionMonitoring();
         clearStoredSession();
@@ -244,9 +482,9 @@
         notice.classList.remove("authenticated");
     }
 
-    function unlockWorkspace() {
+    async function unlockWorkspace() {
         sessionStatus.textContent = "Authenticated";
-        workspaceStatus.textContent = "Workspace unlocked";
+        workspaceStatus.textContent = "Loading profile";
 
         applicationStatus.textContent =
             "Application session successfully authenticated and verified.";
@@ -257,6 +495,8 @@
         startActivityTracking();
 
         startSessionMonitoring();
+
+        await loadInvestigatorProfile();
     }
 
     function isValidCredential(value) {
@@ -312,7 +552,7 @@
                 return;
             }
 
-            unlockWorkspace();
+            await unlockWorkspace();
 
         } catch {
             lockWorkspace(
@@ -418,7 +658,7 @@
 
             const stored = storeSession(sessionToken);
 
-            unlockWorkspace();
+            await unlockWorkspace();
 
             if (!stored) {
                 applicationStatus.textContent =
@@ -442,6 +682,27 @@
     ) {
         return;
     }
+
+    if (Object.values(profileUI).some(element => !element)) {
+        return;
+    }
+
+    profileUI.form.addEventListener(
+        "submit",
+        submitProfile
+    );
+
+    profileUI.showPIN.addEventListener(
+        "change",
+        () => {
+            const type = profileUI.showPIN.checked
+                ? "text"
+                : "password";
+
+            profileUI.pin.type = type;
+            profileUI.confirmPIN.type = type;
+        }
+    );
 
     authenticate();
 })();
