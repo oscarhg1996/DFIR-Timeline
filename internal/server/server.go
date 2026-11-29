@@ -87,6 +87,8 @@ func newWorkspaceSessionServer(
 			mux,
 			manager,
 			incidentStore,
+			store,
+			"http://"+expectedHost,
 		)
 	}
 

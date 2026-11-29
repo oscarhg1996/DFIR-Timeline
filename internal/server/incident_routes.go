@@ -4,12 +4,15 @@ import (
 	"net/http"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 )
 
 func registerIncidentRoutes(
 	mux *http.ServeMux,
 	manager *sessionManager,
 	store *incident.Store,
+	profileStore *profile.Store,
+	expectedOrigin string,
 ) {
 	mux.Handle(
 		"GET /api/incidents",
@@ -24,6 +27,18 @@ func registerIncidentRoutes(
 		requirePassiveSession(
 			manager,
 			getIncidentHandler(store),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/incidents",
+		requirePassiveSession(
+			manager,
+			createIncidentHandler(
+				store,
+				profileStore,
+				expectedOrigin,
+			),
 		),
 	)
 }
