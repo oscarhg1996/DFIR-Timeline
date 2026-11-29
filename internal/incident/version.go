@@ -103,6 +103,28 @@ func (s *Store) UpdateVersionedWithApproval(
 		return VersionedIncident{}, RetentionResult{}, err
 	}
 
+	return s.updateVersionedLoadedLocked(
+		directory,
+		current,
+		expectedRevision,
+		expectedVersion,
+		input,
+		allowDuplicate,
+	)
+}
+
+// updateVersionedLoadedLocked validates the loaded record
+// and persists the update without loading it a second time.
+//
+// The caller must hold the Store mutex.
+func (s *Store) updateVersionedLoadedLocked(
+	directory string,
+	current Incident,
+	expectedRevision uint64,
+	expectedVersion string,
+	input UpdateInput,
+	allowDuplicate bool,
+) (VersionedIncident, RetentionResult, error) {
 	if current.Revision != expectedRevision {
 		return VersionedIncident{}, RetentionResult{},
 			&RevisionConflictError{
@@ -123,8 +145,9 @@ func (s *Store) UpdateVersionedWithApproval(
 			ErrRecordVersionConflict
 	}
 
-	record, err := s.updateWithDuplicateLocked(
+	record, err := s.updateLoadedLocked(
 		directory,
+		current,
 		expectedRevision,
 		input,
 		allowDuplicate,

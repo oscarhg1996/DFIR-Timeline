@@ -37,6 +37,26 @@ func (s *Store) updateWithDuplicateLocked(
 		return Incident{}, err
 	}
 
+	return s.updateLoadedLocked(
+		directory,
+		current,
+		expectedRevision,
+		input,
+		allowDuplicate,
+	)
+}
+
+// updateLoadedLocked prepares and persists an update using
+// the record already loaded by the caller.
+//
+// The caller must hold the Store mutex.
+func (s *Store) updateLoadedLocked(
+	directory string,
+	current Incident,
+	expectedRevision uint64,
+	input UpdateInput,
+	allowDuplicate bool,
+) (Incident, error) {
 	updated, err := prepareUpdate(
 		current,
 		expectedRevision,
