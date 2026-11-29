@@ -39,3 +39,36 @@ func validateOrigin(
 		},
 	)
 }
+
+// securityHeaders applies browser security policies.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			headers := w.Header()
+
+			headers.Set("Content-Security-Policy",
+				"default-src 'none'; "+
+					"script-src 'self'; "+
+					"style-src 'self'; "+
+					"img-src 'self'; "+
+					"font-src 'self'; "+
+					"connect-src 'self'; "+
+					"object-src 'none'; "+
+					"base-uri 'none'; "+
+					"frame-ancestors 'none'; "+
+					"form-action 'self'")
+
+			headers.Set("X-Frame-Options", "DENY")
+			headers.Set("X-Content-Type-Options", "nosniff")
+			headers.Set("Referrer-Policy", "no-referrer")
+			headers.Set("Cache-Control", "no-store")
+			headers.Set("Cross-Origin-Resource-Policy", "same-origin")
+
+			headers.Set("Permissions-Policy",
+				"camera=(), microphone=(), geolocation=(), "+
+					"payment=(), usb=()")
+
+			next.ServeHTTP(w, r)
+		},
+	)
+}
