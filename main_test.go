@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -142,7 +143,7 @@ func TestApplicationBrowserLaunch(t *testing.T) {
 		parsed.Port() == "" ||
 		parsed.Path != "/" ||
 		parsed.RawQuery != "" ||
-		parsed.Fragment != "" {
+		!strings.HasPrefix(parsed.Fragment, "launch_token=") {
 		t.Fatal("unexpected application launch URL")
 	}
 
@@ -162,7 +163,8 @@ func TestApplicationBrowserLaunch(t *testing.T) {
 		},
 	}
 
-	response, err := client.Get(target + "health")
+	baseURL, _, _ := strings.Cut(target, "#")
+	response, err := client.Get(baseURL + "health")
 	if err != nil {
 		t.Fatal("application health request failed")
 	}
@@ -250,7 +252,8 @@ func TestApplicationBrowserLaunchFailure(t *testing.T) {
 		},
 	}
 
-	response, err := client.Get(target + "health")
+	baseURL, _, _ := strings.Cut(target, "#")
+	response, err := client.Get(baseURL + "health")
 	if err != nil {
 		t.Fatal("server unavailable after browser launch failure")
 	}

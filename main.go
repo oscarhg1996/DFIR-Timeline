@@ -39,7 +39,7 @@ func run() error {
 	)
 	defer stop()
 
-	return runApplication(ctx, browser.Open)
+	return runApplication(ctx, browser.OpenAuthenticated)
 }
 
 // runApplication manages the application server lifecycle.
@@ -83,10 +83,14 @@ func runApplication(
 	fmt.Println("Press Ctrl+C to stop the application.")
 
 	if ctx.Err() == nil {
-		if err := launchBrowser(target); err != nil {
+		launchURL, err := app.LaunchURL(listener.Addr().String())
+
+		if err != nil {
+			log.Print("Unable to prepare application authentication.")
+		} else if err := launchBrowser(launchURL); err != nil {
 			log.Print(
 				"Automatic browser launch failed. " +
-					"Open the displayed local URL manually.",
+					"Restart the application to authenticate.",
 			)
 		}
 	}

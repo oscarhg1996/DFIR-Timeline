@@ -124,3 +124,16 @@ h2 {
         padding: 1.25rem;
     }
 }
+
+.session-status.authenticated {
+    color: #4ade80;
+    border-color: #166534;
+}
+
+.notice.authenticated {
+    border-left-color: #4ade80;
+}
+
+.notice.authenticated h3 {
+    color: #4ade80;
+}

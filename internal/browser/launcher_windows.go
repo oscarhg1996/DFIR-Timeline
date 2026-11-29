@@ -46,7 +46,7 @@ func windowsSystemDirectory() (string, error) {
 // openWindows asks Windows to open the validated URL
 // using the registered default browser.
 func openWindows(target string) error {
-	if err := validateURL(target); err != nil {
+	if err := validateBrowserTarget(target); err != nil {
 		return err
 	}
 

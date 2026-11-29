@@ -51,7 +51,7 @@ func browserCommand(
 	platform string,
 	target string,
 ) (string, []string, error) {
-	if err := validateURL(target); err != nil {
+	if err := validateBrowserTarget(target); err != nil {
 		return "", nil, err
 	}
 
@@ -79,4 +79,27 @@ func Open(target string) error {
 	}
 
 	return openPlatform(runtime.GOOS, target)
+}
+
+// OpenAuthenticated opens the application using a
+// strictly validated, credential-bearing launch URL.
+//
+// The target contains sensitive information and must
+// never be logged.
+func OpenAuthenticated(target string) error {
+	if err := validateLaunchURL(target); err != nil {
+		return err
+	}
+
+	return openPlatform(runtime.GOOS, target)
+}
+
+// validateBrowserTarget accepts either an ordinary
+// application URL or a validated authentication URL.
+func validateBrowserTarget(target string) error {
+	if validateURL(target) == nil {
+		return nil
+	}
+
+	return validateLaunchURL(target)
 }
