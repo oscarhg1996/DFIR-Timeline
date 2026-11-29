@@ -2,8 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
+)
+
+var errInvalidListener = errors.New(
+	"invalid application listener",
 )
 
 // ApplicationServer manages the HTTP server and
@@ -32,14 +37,62 @@ func NewApplicationServer(
 	}, nil
 }
 
+// validateListener verifies that the actual listener
+// matches the application's configured loopback address.
+func (s *ApplicationServer) validateListener(
+	listener net.Listener,
+) error {
+	tcpListener, ok := listener.(*net.TCPListener)
+	if !ok || tcpListener == nil {
+		return errInvalidListener
+	}
+
+	address, ok := tcpListener.Addr().(*net.TCPAddr)
+	if !ok || address == nil {
+		return errInvalidListener
+	}
+
+	return s.validateListenerAddress(address)
+}
+
+func (s *ApplicationServer) validateListenerAddress(
+	address *net.TCPAddr,
+) error {
+	if address == nil {
+		return errInvalidListener
+	}
+
+	if !address.IP.Equal(net.IPv4(127, 0, 0, 1)) {
+		return errInvalidListener
+	}
+
+	if address.Port < 1 || address.Port > 65535 {
+		return errInvalidListener
+	}
+
+	if address.String() != s.expectedHost {
+		return errInvalidListener
+	}
+
+	return nil
+}
+
+// Serve validates the listener before accepting requests.
+// Credentials are revoked whenever Serve terminates.
 func (s *ApplicationServer) Serve(
 	listener net.Listener,
 ) error {
 	defer s.sessions.revokeSession()
 
+	if err := s.validateListener(listener); err != nil {
+		return err
+	}
+
 	return s.httpServer.Serve(listener)
 }
 
+// Shutdown revokes credentials and gracefully stops
+// the application HTTP server.
 func (s *ApplicationServer) Shutdown(
 	ctx context.Context,
 ) error {
