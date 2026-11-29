@@ -47,12 +47,10 @@ type RestoreResult struct {
 
 // Restore explicitly restores a previously inspected candidate.
 // The caller must obtain investigator confirmation.
-func (s *Store) Restore(
+func (s *Store) restoreLocked(
 	directory string,
 	input RestoreInput,
 ) (RestoreResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if s.closed {
 		return RestoreResult{}, ErrStoreClosed

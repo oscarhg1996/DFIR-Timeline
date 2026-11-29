@@ -10,13 +10,11 @@ import (
 //
 // The expected revision must match the authoritative
 // revision currently stored on disk.
-func (s *Store) Update(
+func (s *Store) updateLocked(
 	directory string,
 	expectedRevision uint64,
 	input UpdateInput,
 ) (Incident, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if s.closed {
 		return Incident{}, ErrStoreClosed
