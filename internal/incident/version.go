@@ -125,6 +125,26 @@ func (s *Store) updateVersionedLoadedLocked(
 	input UpdateInput,
 	allowDuplicate bool,
 ) (VersionedIncident, RetentionResult, error) {
+	return s.updateVersionedApprovedLocked(
+		directory,
+		current,
+		expectedRevision,
+		expectedVersion,
+		input,
+		allowDuplicate,
+		"",
+	)
+}
+
+func (s *Store) updateVersionedApprovedLocked(
+	directory string,
+	current Incident,
+	expectedRevision uint64,
+	expectedVersion string,
+	input UpdateInput,
+	allowDuplicate bool,
+	fingerprint string,
+) (VersionedIncident, RetentionResult, error) {
 	if current.Revision != expectedRevision {
 		return VersionedIncident{}, RetentionResult{},
 			&RevisionConflictError{
@@ -145,12 +165,13 @@ func (s *Store) updateVersionedLoadedLocked(
 			ErrRecordVersionConflict
 	}
 
-	record, err := s.updateLoadedLocked(
+	record, err := s.updateLoadedWithApprovalLocked(
 		directory,
 		current,
 		expectedRevision,
 		input,
 		allowDuplicate,
+		fingerprint,
 	)
 
 	if err != nil {

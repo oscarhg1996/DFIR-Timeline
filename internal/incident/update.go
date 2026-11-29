@@ -57,6 +57,24 @@ func (s *Store) updateLoadedLocked(
 	input UpdateInput,
 	allowDuplicate bool,
 ) (Incident, error) {
+	return s.updateLoadedWithApprovalLocked(
+		directory,
+		current,
+		expectedRevision,
+		input,
+		allowDuplicate,
+		"",
+	)
+}
+
+func (s *Store) updateLoadedWithApprovalLocked(
+	directory string,
+	current Incident,
+	expectedRevision uint64,
+	input UpdateInput,
+	allowDuplicate bool,
+	fingerprint string,
+) (Incident, error) {
 	updated, err := prepareUpdate(
 		current,
 		expectedRevision,
@@ -70,12 +88,18 @@ func (s *Store) updateLoadedLocked(
 
 	// Do not write another revision when nothing changed.
 	if updated.Revision == current.Revision {
+		if fingerprint != "" {
+			return Incident{}, &DuplicateError{}
+		}
+
 		return current, nil
 	}
 
 	if !allowDuplicate {
-		if err := s.checkUpdateDuplicatesLocked(
-			current, updated,
+		if err := s.validateUpdateApprovalLocked(
+			current,
+			updated,
+			fingerprint,
 		); err != nil {
 			return Incident{}, err
 		}
