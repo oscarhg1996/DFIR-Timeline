@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"log"
 	"net/http"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/browser"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
 )
 
@@ -41,25 +42,37 @@ func run() error {
 	defer stop()
 
 	directory, err := profile.DefaultDirectory()
-
 	if err != nil {
 		return fmt.Errorf("initialize profile directory: %w", err)
 	}
 
 	store, err := profile.NewStore(directory)
-
 	if err != nil {
 		return fmt.Errorf("initialize profile store: %w", err)
 	}
 
-	return runApplicationWithProfile(
+	incidentStore, err := incident.OpenDefaultStore()
+
+	if err != nil {
+		log.Print(
+			"Incident storage unavailable. " +
+				"Incident management will be unavailable.",
+		)
+		incidentStore = nil
+	} else {
+		defer incidentStore.Close()
+	}
+
+	return runApplicationWithWorkspace(
 		ctx,
 		browser.OpenAuthenticated,
 		store,
+		incidentStore,
+		true,
 	)
 }
 
-// runApplication manages the application server lifecycle.
+// runApplication manages the legacy application lifecycle.
 func runApplication(
 	ctx context.Context,
 	launchBrowser func(string) error,
@@ -71,10 +84,29 @@ func runApplication(
 	)
 }
 
+// runApplicationWithProfile preserves profile-only startup.
 func runApplicationWithProfile(
 	ctx context.Context,
 	launchBrowser func(string) error,
 	store *profile.Store,
+) error {
+	return runApplicationWithWorkspace(
+		ctx,
+		launchBrowser,
+		store,
+		nil,
+		false,
+	)
+}
+
+// runApplicationWithWorkspace manages the application server
+// with optional investigator and incident storage.
+func runApplicationWithWorkspace(
+	ctx context.Context,
+	launchBrowser func(string) error,
+	store *profile.Store,
+	incidentStore *incident.Store,
+	enableIncidents bool,
 ) error {
 	if ctx.Err() != nil {
 		return nil
@@ -92,7 +124,13 @@ func runApplicationWithProfile(
 
 	var app *server.ApplicationServer
 
-	if store == nil {
+	if enableIncidents {
+		app, err = server.NewApplicationServerWithWorkspace(
+			listener.Addr().String(),
+			store,
+			incidentStore,
+		)
+	} else if store == nil {
 		app, err = server.NewApplicationServer(
 			listener.Addr().String(),
 		)
@@ -102,6 +140,7 @@ func runApplicationWithProfile(
 			store,
 		)
 	}
+
 	if err != nil {
 		return fmt.Errorf("initialize application server: %w", err)
 	}
@@ -121,7 +160,9 @@ func runApplicationWithProfile(
 	fmt.Println("Press Ctrl+C to stop the application.")
 
 	if ctx.Err() == nil {
-		launchURL, err := app.LaunchURL(listener.Addr().String())
+		launchURL, err := app.LaunchURL(
+			listener.Addr().String(),
+		)
 
 		if err != nil {
 			log.Print("Unable to prepare application authentication.")

@@ -32,7 +32,7 @@ func newProfileSessionServer(
 	store *profile.Store,
 ) *http.Server {
 	return newWorkspaceSessionServer(
-		expectedHost, manager, store, nil,
+		expectedHost, manager, store, nil, false,
 	)
 }
 
@@ -41,6 +41,7 @@ func newWorkspaceSessionServer(
 	manager *sessionManager,
 	store *profile.Store,
 	incidentStore *incident.Store,
+	enableIncidents bool,
 ) *http.Server {
 	mux := http.NewServeMux()
 
@@ -81,7 +82,7 @@ func newWorkspaceSessionServer(
 		)
 	}
 
-	if incidentStore != nil {
+	if enableIncidents {
 		registerIncidentRoutes(
 			mux,
 			manager,

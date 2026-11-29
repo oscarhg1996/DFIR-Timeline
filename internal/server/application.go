@@ -52,30 +52,21 @@ func NewApplicationServerWithWorkspace(
 		return nil, errors.New("profile store unavailable")
 	}
 
-	if incidentStore == nil {
-		return nil, errors.New("incident store unavailable")
-	}
-
-	return newWorkspaceApplicationServer(
-		expectedHost,
-		profileStore,
-		incidentStore,
-	)
+	return newWorkspaceApplicationServer(expectedHost, profileStore, incidentStore, true)
 }
 
 func newApplicationServer(
 	expectedHost string,
 	store *profile.Store,
 ) (*ApplicationServer, error) {
-	return newWorkspaceApplicationServer(
-		expectedHost, store, nil,
-	)
+	return newWorkspaceApplicationServer(expectedHost, store, nil, false)
 }
 
 func newWorkspaceApplicationServer(
 	expectedHost string,
 	store *profile.Store,
 	incidentStore *incident.Store,
+	enableIncidents bool,
 ) (*ApplicationServer, error) {
 	manager, err := newSessionManager()
 	if err != nil {
@@ -83,12 +74,7 @@ func newWorkspaceApplicationServer(
 	}
 
 	return &ApplicationServer{
-		httpServer: newWorkspaceSessionServer(
-			expectedHost,
-			manager,
-			store,
-			incidentStore,
-		),
+		httpServer:   newWorkspaceSessionServer(expectedHost, manager, store, incidentStore, enableIncidents),
 		sessions:     manager,
 		expectedHost: expectedHost,
 	}, nil

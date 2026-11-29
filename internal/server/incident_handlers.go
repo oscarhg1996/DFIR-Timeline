@@ -49,6 +49,15 @@ func listIncidentsHandler(
 	store *incident.Store,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if store == nil {
+			writeIncidentError(
+				w,
+				http.StatusServiceUnavailable,
+				"storage_unavailable",
+				"Incident storage is unavailable",
+			)
+			return
+		}
 		catalog, err := store.Catalog()
 
 		if err != nil {
@@ -75,6 +84,15 @@ func getIncidentHandler(
 	store *incident.Store,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if store == nil {
+			writeIncidentError(
+				w,
+				http.StatusServiceUnavailable,
+				"storage_unavailable",
+				"Incident storage is unavailable",
+			)
+			return
+		}
 		identifier := r.PathValue("id")
 
 		record, err := store.LoadByID(identifier)
