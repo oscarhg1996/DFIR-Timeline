@@ -170,7 +170,25 @@ async function runFrontend(options = {}) {
         }
     };
 
+    const eventListeners = new Map();
+
+    let monotonicTime = 0;
+
     const document = {
+        visibilityState: "visible",
+
+        addEventListener(name, callback, options) {
+            if (!eventListeners.has(name)) {
+                eventListeners.set(name, new Set());
+            }
+
+            eventListeners.get(name).add(callback);
+        },
+
+        removeEventListener(name, callback, options) {
+            eventListeners.get(name)?.delete(callback);
+        },
+
         getElementById(id) {
             if (options.missingElement === id) {
                 return null;
@@ -218,6 +236,12 @@ async function runFrontend(options = {}) {
     let nextTimerId = 1;
 
     const window = {
+        performance: {
+            now() {
+                return monotonicTime;
+            }
+        },
+
         setTimeout(callback, delay) {
             const id = nextTimerId++;
 
@@ -342,6 +366,36 @@ async function runFrontend(options = {}) {
 
         queueResponse(response) {
             responses.push(response);
+        },
+
+        advanceTime(milliseconds) {
+            assert.ok(milliseconds >= 0);
+
+            monotonicTime += milliseconds;
+        },
+
+        setVisibility(state) {
+            document.visibilityState = state;
+        },
+
+        registeredEvents() {
+            return Array.from(eventListeners.entries())
+                .filter(([, callbacks]) => callbacks.size > 0)
+                .map(([name]) => name)
+                .sort();
+        },
+
+        dispatchActivity(name, trusted = true) {
+            const callbacks = Array.from(
+                eventListeners.get(name) ?? []
+            );
+
+            return Promise.all(
+                callbacks.map(callback => callback({
+                    type: name,
+                    isTrusted: trusted
+                }))
+            );
         },
 
         pendingTimers() {
@@ -1215,4 +1269,325 @@ async () => {
         result.sessionEntries[SESSION_KEY],
         sessionToken
     );
+});
+
+test("Authentication registers investigator activity listeners",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    assertUnlocked(result);
+
+    assert.deepEqual(result.registeredEvents(), [
+        "input",
+        "keydown",
+        "pointerdown",
+        "wheel"
+    ]);
+
+    assert.equal(result.requests.length, 2);
+});
+
+test("Unauthenticated workspace has no activity listeners",
+async () => {
+    const result = await runFrontend();
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 0);
+});
+
+test("Restored session registers activity listeners",
+async () => {
+    const result = await runFrontend({
+        sessionEntries: {
+            [SESSION_KEY]: sessionToken
+        },
+        responses: [
+            createResponse(200, {
+                authenticated: true
+            })
+        ]
+    });
+
+    assertUnlocked(result);
+    assert.equal(result.registeredEvents().length, 4);
+    assert.equal(result.requests.length, 1);
+});
+
+test("Trusted interaction sends authenticated activity notification",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assertUnlocked(result);
+    assert.equal(result.requests.length, 3);
+
+    const request = result.requests[2];
+
+    assert.equal(request.url, "/api/session/activity");
+    assert.equal(request.options.method, "POST");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+    assert.equal(request.options.referrerPolicy, "no-referrer");
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(request.options.body, undefined);
+});
+
+test("Activity notifications enforce 60 second throttle",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 3);
+
+    result.advanceTime(59999);
+
+    await result.dispatchActivity("keydown");
+    await result.dispatchActivity("input");
+    await result.dispatchActivity("wheel");
+
+    assert.equal(result.requests.length, 3);
+
+    result.advanceTime(1);
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 4);
+    assertUnlocked(result);
+});
+
+test("Synthetic interactions do not extend session",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    for (const event of result.registeredEvents()) {
+        await result.dispatchActivity(event, false);
+    }
+
+    assert.equal(result.requests.length, 2);
+    assertUnlocked(result);
+});
+
+test("Hidden document interactions are ignored",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.setVisibility("hidden");
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 2);
+
+    result.setVisibility("visible");
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 3);
+    assertUnlocked(result);
+});
+
+test("Mouse movement does not extend session",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    await result.dispatchActivity("mousemove");
+
+    assert.equal(result.requests.length, 2);
+});
+
+test("Background monitoring never submits activity notifications",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    for (let check = 0; check < 4; check++) {
+        result.advanceTime(30000);
+
+        result.queueResponse(
+            createResponse(200, {
+                authenticated: true
+            })
+        );
+
+        await result.runNextTimer();
+    }
+
+    assert.equal(result.requests.length, 6);
+
+    assert.equal(
+        result.requests.filter(
+            request => request.url === "/api/session/activity"
+        ).length,
+        0
+    );
+
+    assertUnlocked(result);
+});
+
+test("Pending activity notifications cannot overlap",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.dispatchActivity("pointerdown");
+
+    result.advanceTime(60000);
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 3);
+
+    completeResponse(createResponse(204, null));
+
+    await pending;
+
+    assertUnlocked(result);
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 4);
+});
+
+test("Rejected activity locks workspace and removes listeners",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(401, null));
+
+    await result.dispatchActivity("pointerdown");
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.deepEqual(result.sessionEntries, {});
+
+    result.advanceTime(60000);
+
+    await result.dispatchActivity("keydown");
+
+    assert.equal(result.requests.length, 3);
+});
+
+test("Activity network failure locks workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(
+        new Error("Simulated activity connection failure")
+    );
+
+    await result.dispatchActivity("pointerdown");
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.deepEqual(result.sessionEntries, {});
+});
+
+test("Passive expiration removes activity listeners",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    result.queueResponse(createResponse(401, null));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+
+    await result.dispatchActivity("pointerdown");
+
+    assert.equal(result.requests.length, 3);
+});
+
+test("Late activity response cannot unlock expired workspace",
+async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        responses: successfulResponses()
+    });
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.dispatchActivity("pointerdown");
+
+    result.queueResponse(createResponse(401, null));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    completeResponse(createResponse(204, null));
+
+    await pending;
+
+    assertLocked(result);
+    assert.deepEqual(result.registeredEvents(), []);
+    assert.deepEqual(result.pendingTimers(), []);
+    assert.deepEqual(result.sessionEntries, {});
 });

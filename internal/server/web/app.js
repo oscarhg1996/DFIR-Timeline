@@ -23,6 +23,112 @@
 
     let sessionMonitor = null;
 
+    const ACTIVITY_INTERVAL = 60000;
+
+    const ACTIVITY_EVENTS = [
+        "pointerdown",
+        "keydown",
+        "input",
+        "wheel"
+    ];
+
+    let activityTracking = false;
+    let activityPending = false;
+    let lastActivityNotification = null;
+
+    function startActivityTracking() {
+        if (activityTracking || sessionToken === null) {
+            return;
+        }
+
+        for (const eventName of ACTIVITY_EVENTS) {
+            document.addEventListener(
+                eventName,
+                recordInvestigatorActivity,
+                { capture: true, passive: true }
+            );
+        }
+
+        activityTracking = true;
+    }
+
+    function stopActivityTracking() {
+        if (activityTracking) {
+            for (const eventName of ACTIVITY_EVENTS) {
+                document.removeEventListener(
+                    eventName,
+                    recordInvestigatorActivity,
+                    true
+                );
+            }
+        }
+
+        activityTracking = false;
+        lastActivityNotification = null;
+    }
+
+    async function recordInvestigatorActivity(event) {
+        if (
+            !activityTracking ||
+            sessionToken === null ||
+            event.isTrusted !== true ||
+            document.visibilityState !== "visible" ||
+            activityPending
+        ) {
+            return;
+        }
+
+        const now = window.performance.now();
+
+        if (
+            lastActivityNotification !== null &&
+            now - lastActivityNotification < ACTIVITY_INTERVAL
+        ) {
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        activityPending = true;
+        lastActivityNotification = now;
+
+        try {
+            const response = await fetch(
+                "/api/session/activity",
+                {
+                    method: "POST",
+                    mode: "same-origin",
+                    credentials: "omit",
+                    cache: "no-store",
+                    redirect: "error",
+                    referrerPolicy: "no-referrer",
+                    signal: AbortSignal.timeout(10000),
+                    headers: {
+                        "Authorization": "Bearer " + activeToken
+                    }
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status !== 204) {
+                lockWorkspace(
+                    "Session expired or unavailable. Restart the application to authenticate."
+                );
+            }
+        } catch {
+            if (sessionToken === activeToken) {
+                lockWorkspace(
+                    "Unable to verify session activity. Restart the application."
+                );
+            }
+        } finally {
+            activityPending = false;
+        }
+    }
+
     function stopSessionMonitoring() {
         if (sessionMonitor !== null) {
             window.clearTimeout(sessionMonitor);
@@ -125,6 +231,7 @@
     }
 
     function lockWorkspace(message) {
+        stopActivityTracking();
         stopSessionMonitoring();
         clearStoredSession();
         sessionToken = null;
@@ -146,6 +253,8 @@
 
         sessionStatus.classList.add("authenticated");
         notice.classList.add("authenticated");
+
+        startActivityTracking();
 
         startSessionMonitoring();
     }

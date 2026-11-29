@@ -39,6 +39,14 @@ func newSessionServer(
 		),
 	)
 
+	mux.HandleFunc(
+		"POST /api/session/activity",
+		sessionActivityHandler(
+			manager,
+			"http://"+expectedHost,
+		),
+	)
+
 	return newHTTPServer(expectedHost, mux)
 }
 
