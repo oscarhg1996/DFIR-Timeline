@@ -16,6 +16,14 @@
             <p class="subtitle">Digital Forensics and Incident Response</p>
         </div>
 
+        <button id="settings-open"
+                class="secondary-button"
+                type="button"
+                hidden
+                disabled>
+            Settings
+        </button>
+
         <span id="session-status" class="session-status" role="status">
             Not authenticated
         </span>
@@ -193,6 +201,148 @@
                 <p class="muted">
                     Your investigation workspace is ready.
                 </p>
+            </section>
+
+            <section id="investigator-settings"
+                     hidden
+                     aria-labelledby="settings-title">
+
+                <div class="settings-heading">
+                    <h3 id="settings-title">
+                        Investigator Settings
+                    </h3>
+
+                    <button id="settings-close"
+                            class="secondary-button"
+                            type="button">
+                        Return to Workspace
+                    </button>
+                </div>
+
+                <p class="muted">
+                    Manage your local investigator profile
+                    and application PIN.
+                </p>
+
+                <h4>Investigator Information</h4>
+
+                <form id="settings-name-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-grid">
+                        <div class="form-field">
+                            <label for="settings-first-name">
+                                First name
+                            </label>
+
+                            <input id="settings-first-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+
+                        <div class="form-field">
+                            <label for="settings-last-name">
+                                Last name
+                            </label>
+
+                            <input id="settings-last-name"
+                                   type="text"
+                                   maxlength="200"
+                                   required>
+                        </div>
+                    </div>
+
+                    <button id="settings-name-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Save Investigator Information
+                    </button>
+                </form>
+
+                <div class="settings-divider"></div>
+
+                <h4>Application Security</h4>
+
+                <form id="settings-pin-form"
+                      method="post"
+                      autocomplete="off">
+
+                    <div class="form-field">
+                        <label for="settings-current-pin">
+                            Current PIN
+                        </label>
+
+                        <input id="settings-current-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="off"
+                               required>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="settings-new-pin">
+                            New PIN
+                        </label>
+
+                        <input id="settings-new-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="settings-confirm-pin">
+                            Confirm new PIN
+                        </label>
+
+                        <input id="settings-confirm-pin"
+                               type="password"
+                               inputmode="numeric"
+                               pattern="[0-9]{4,12}"
+                               minlength="4"
+                               maxlength="12"
+                               autocomplete="new-password"
+                               required>
+                    </div>
+
+                    <label class="checkbox-field">
+                        <input id="settings-show-pin"
+                               type="checkbox">
+                        Show PINs
+                    </label>
+
+                    <button id="settings-pin-submit"
+                            class="primary-button"
+                            type="submit"
+                            disabled>
+                        Change Application PIN
+                    </button>
+                </form>
+
+                <p class="privacy-note">
+                    Your new PIN will be required the next
+                    time your session expires.
+                </p>
+
+                <p id="settings-error"
+                   class="form-error"
+                   role="alert"
+                   hidden></p>
+
+                <p id="settings-success"
+                   class="form-success"
+                   role="status"
+                   hidden></p>
             </section>
 
             <div class="notice" role="status">

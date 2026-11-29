@@ -254,3 +254,64 @@ h2 {
     margin-top: 0;
     color: var(--warning);
 }
+
+#investigator-settings {
+    margin-top: 1.75rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.settings-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.settings-heading h3 {
+    margin: 0;
+}
+
+#investigator-settings h4 {
+    margin-top: 1.5rem;
+    color: var(--accent);
+}
+
+.settings-divider {
+    margin: 1.75rem 0;
+    border-top: 1px solid var(--border);
+}
+
+.secondary-button {
+    padding: 0.5rem 0.875rem;
+    background: var(--background);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.secondary-button:hover:not(:disabled) {
+    border-color: var(--accent);
+}
+
+.secondary-button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.secondary-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.form-success {
+    padding: 0.75rem;
+    color: #86efac;
+    background: #052e16;
+    border: 1px solid #166534;
+    border-radius: 0.375rem;
+}

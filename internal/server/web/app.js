@@ -33,6 +33,358 @@
         investigator: document.getElementById("investigator-name")
     };
 
+    const settingsUI = {
+        open: document.getElementById("settings-open"),
+        close: document.getElementById("settings-close"),
+        section: document.getElementById("investigator-settings"),
+        nameForm: document.getElementById("settings-name-form"),
+        pinForm: document.getElementById("settings-pin-form"),
+        firstName: document.getElementById("settings-first-name"),
+        lastName: document.getElementById("settings-last-name"),
+        currentPIN: document.getElementById("settings-current-pin"),
+        newPIN: document.getElementById("settings-new-pin"),
+        confirmPIN: document.getElementById("settings-confirm-pin"),
+        showPIN: document.getElementById("settings-show-pin"),
+        nameSubmit: document.getElementById("settings-name-submit"),
+        pinSubmit: document.getElementById("settings-pin-submit"),
+        error: document.getElementById("settings-error"),
+        success: document.getElementById("settings-success")
+    };
+
+    let currentInvestigator = null;
+    let settingsPending = false;
+
+    function clearSettingsPINs() {
+        for (const field of [
+            settingsUI.currentPIN,
+            settingsUI.newPIN,
+            settingsUI.confirmPIN
+        ]) {
+            field.value = "";
+            field.type = "password";
+        }
+
+        settingsUI.showPIN.checked = false;
+    }
+
+    function clearSettingsMessages() {
+        settingsUI.error.textContent = "";
+        settingsUI.error.hidden = true;
+
+        settingsUI.success.textContent = "";
+        settingsUI.success.hidden = true;
+    }
+
+    function showSettingsError(message) {
+        clearSettingsMessages();
+
+        settingsUI.error.textContent = message;
+        settingsUI.error.hidden = false;
+    }
+
+    function showSettingsSuccess(message) {
+        clearSettingsMessages();
+
+        settingsUI.success.textContent = message;
+        settingsUI.success.hidden = false;
+    }
+
+    function setSettingsPending(pending) {
+        settingsPending = pending;
+
+        const disabled =
+            pending || settingsUI.section.hidden;
+
+        settingsUI.nameSubmit.disabled = disabled;
+        settingsUI.pinSubmit.disabled = disabled;
+
+        settingsUI.close.disabled = pending;
+        settingsUI.open.disabled =
+            pending || currentInvestigator === null;
+
+        for (const field of [
+            settingsUI.firstName,
+            settingsUI.lastName,
+            settingsUI.currentPIN,
+            settingsUI.newPIN,
+            settingsUI.confirmPIN,
+            settingsUI.showPIN
+        ]) {
+            field.disabled = disabled;
+        }
+    }
+
+    function hideSettingsInterface() {
+        settingsUI.section.hidden = true;
+
+        settingsUI.firstName.value = "";
+        settingsUI.lastName.value = "";
+
+        clearSettingsPINs();
+        clearSettingsMessages();
+
+        setSettingsPending(false);
+    }
+
+    function resetSettings() {
+        currentInvestigator = null;
+
+        hideSettingsInterface();
+
+        settingsUI.open.hidden = true;
+        settingsUI.open.disabled = true;
+    }
+
+    function openSettings() {
+        if (
+            sessionToken === null ||
+            currentInvestigator === null ||
+            settingsPending ||
+            !settingsUI.section.hidden
+        ) {
+            return;
+        }
+
+        clearSettingsPINs();
+        clearSettingsMessages();
+
+        settingsUI.firstName.value =
+            currentInvestigator.first_name;
+
+        settingsUI.lastName.value =
+            currentInvestigator.last_name;
+
+        profileUI.workspace.hidden = true;
+        settingsUI.section.hidden = false;
+        settingsUI.open.hidden = true;
+
+        setSettingsPending(false);
+    }
+
+    function closeSettings() {
+        if (settingsPending) {
+            return;
+        }
+
+        hideSettingsInterface();
+
+        if (
+            sessionToken !== null &&
+            currentInvestigator !== null
+        ) {
+            profileUI.workspace.hidden = false;
+            settingsUI.open.hidden = false;
+            settingsUI.open.disabled = false;
+        }
+    }
+
+    function canSubmitSettings() {
+        return sessionToken !== null &&
+            currentInvestigator !== null &&
+            !settingsPending &&
+            !settingsUI.section.hidden;
+    }
+
+    async function submitSettingsName(event) {
+        event.preventDefault();
+
+        if (!canSubmitSettings()) {
+            return;
+        }
+
+        clearSettingsMessages();
+
+        const firstName =
+            settingsUI.firstName.value.trim();
+
+        const lastName =
+            settingsUI.lastName.value.trim();
+
+        if (!firstName || !lastName) {
+            showSettingsError(
+                "Enter your first and last name."
+            );
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        setSettingsPending(true);
+
+        try {
+            const response = await profileRequest(
+                "/api/profile/name",
+                "PUT",
+                {
+                    first_name: firstName,
+                    last_name: lastName
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status === 401) {
+                offerSessionRecovery();
+                return;
+            }
+
+            if (response.status === 409) {
+                lockWorkspace(
+                    "Investigator profile unavailable. Restart the application."
+                );
+                return;
+            }
+
+            if (response.status !== 200) {
+                showSettingsError(
+                    "Unable to update investigator information."
+                );
+                return;
+            }
+
+            const data = await response.json();
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (!validProfileResponse(data)) {
+                throw new Error("Invalid settings response");
+            }
+
+            currentInvestigator = {
+                first_name: data.investigator.first_name,
+                last_name: data.investigator.last_name
+            };
+
+            profileUI.investigator.textContent =
+                currentInvestigator.first_name + " " +
+                currentInvestigator.last_name;
+
+            settingsUI.firstName.value =
+                currentInvestigator.first_name;
+
+            settingsUI.lastName.value =
+                currentInvestigator.last_name;
+
+            showSettingsSuccess(
+                "Investigator information saved."
+            );
+
+        } catch {
+            if (sessionToken === activeToken) {
+                showSettingsError(
+                    "Unable to verify name update. Restart the application if needed."
+                );
+            }
+        } finally {
+            if (sessionToken === activeToken) {
+                setSettingsPending(false);
+            }
+        }
+    }
+
+    async function submitSettingsPIN(event) {
+        event.preventDefault();
+
+        if (!canSubmitSettings()) {
+            return;
+        }
+
+        clearSettingsMessages();
+
+        let currentPIN = settingsUI.currentPIN.value;
+        let newPIN = settingsUI.newPIN.value;
+        let confirmPIN = settingsUI.confirmPIN.value;
+
+        clearSettingsPINs();
+
+        if (
+            !/^[0-9]{4,12}$/.test(currentPIN) ||
+            !/^[0-9]{4,12}$/.test(newPIN)
+        ) {
+            showSettingsError(
+                "PINs must contain 4 to 12 digits."
+            );
+            return;
+        }
+
+        if (newPIN !== confirmPIN) {
+            showSettingsError(
+                "New PINs do not match."
+            );
+            return;
+        }
+
+        const activeToken = sessionToken;
+
+        setSettingsPending(true);
+
+        try {
+            const response = await profileRequest(
+                "/api/profile/pin",
+                "PUT",
+                {
+                    current_pin: currentPIN,
+                    new_pin: newPIN,
+                    confirm_pin: confirmPIN
+                }
+            );
+
+            if (sessionToken !== activeToken) {
+                return;
+            }
+
+            if (response.status === 401) {
+                offerSessionRecovery();
+                return;
+            }
+
+            if (response.status === 403) {
+                showSettingsError(
+                    "Current PIN is incorrect or the request was forbidden."
+                );
+                return;
+            }
+
+            if (response.status === 409) {
+                lockWorkspace(
+                    "Investigator profile unavailable. Restart the application."
+                );
+                return;
+            }
+
+            if (response.status !== 204) {
+                showSettingsError(
+                    "Unable to confirm PIN update."
+                );
+                return;
+            }
+
+            showSettingsSuccess(
+                "Application PIN updated successfully."
+            );
+
+        } catch {
+            if (sessionToken === activeToken) {
+                showSettingsError(
+                    "Unable to confirm PIN update. The change may have been saved."
+                );
+            }
+        } finally {
+            currentPIN = "";
+            newPIN = "";
+            confirmPIN = "";
+
+            if (sessionToken === activeToken) {
+                clearSettingsPINs();
+                setSettingsPending(false);
+            }
+        }
+    }
+
     let profilePending = false;
     let profilePreviouslyLoaded = false;
     let recoveryPending = false;
@@ -266,6 +618,14 @@
 
         profileUI.workspace.hidden = false;
         profilePreviouslyLoaded = true;
+
+        currentInvestigator = {
+            first_name: data.investigator.first_name,
+            last_name: data.investigator.last_name
+        };
+
+        settingsUI.open.hidden = false;
+        settingsUI.open.disabled = false;
 
         workspaceStatus.textContent = "Workspace unlocked";
         applicationStatus.textContent =
@@ -669,6 +1029,7 @@
     }
 
     function lockWorkspace(message) {
+        resetSettings();
         hideUnlockInterface();
         activityPending = false;
         profilePending = false;
@@ -895,7 +1256,8 @@
 
     if (
         Object.values(profileUI).some(element => !element) ||
-        Object.values(unlockUI).some(element => !element)
+        Object.values(unlockUI).some(element => !element) ||
+        Object.values(settingsUI).some(element => !element)
     ) {
         return;
     }
@@ -928,6 +1290,39 @@
             unlockUI.pin.type = unlockUI.showPIN.checked
                 ? "text"
                 : "password";
+        }
+    );
+
+    settingsUI.open.addEventListener(
+        "click",
+        openSettings
+    );
+
+    settingsUI.close.addEventListener(
+        "click",
+        closeSettings
+    );
+
+    settingsUI.nameForm.addEventListener(
+        "submit",
+        submitSettingsName
+    );
+
+    settingsUI.pinForm.addEventListener(
+        "submit",
+        submitSettingsPIN
+    );
+
+    settingsUI.showPIN.addEventListener(
+        "change",
+        () => {
+            const type = settingsUI.showPIN.checked
+                ? "text"
+                : "password";
+
+            settingsUI.currentPIN.type = type;
+            settingsUI.newPIN.type = type;
+            settingsUI.confirmPIN.type = type;
         }
     );
 

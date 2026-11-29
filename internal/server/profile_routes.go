@@ -39,4 +39,26 @@ func registerProfileRoutes(
 			),
 		),
 	)
+
+	mux.Handle(
+		"PUT /api/profile/name",
+		requirePassiveSession(
+			manager,
+			updateProfileNameHandler(
+				store,
+				expectedOrigin,
+			),
+		),
+	)
+
+	mux.Handle(
+		"PUT /api/profile/pin",
+		requirePassiveSession(
+			manager,
+			changeProfilePINHandler(
+				store,
+				expectedOrigin,
+			),
+		),
+	)
 }

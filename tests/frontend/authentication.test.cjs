@@ -125,7 +125,22 @@ async function runFrontend(options = {}) {
             "unlock-pin",
             "unlock-show-pin",
             "unlock-error",
-            "unlock-submit"
+            "unlock-submit",
+            "settings-open",
+            "settings-close",
+            "investigator-settings",
+            "settings-name-form",
+            "settings-pin-form",
+            "settings-first-name",
+            "settings-last-name",
+            "settings-current-pin",
+            "settings-new-pin",
+            "settings-confirm-pin",
+            "settings-show-pin",
+            "settings-name-submit",
+            "settings-pin-submit",
+            "settings-error",
+            "settings-success"
         ].map(id => [id, createElement()])
     );
 
@@ -454,6 +469,41 @@ async function runFrontend(options = {}) {
             profileElements["unlock-pin"].value = pin;
 
             await profileElements["unlock-form"]
+                .dispatch("submit");
+        },
+
+        async openSettings() {
+            await profileElements["settings-open"]
+                .dispatch("click");
+        },
+
+        async closeSettings() {
+            await profileElements["settings-close"]
+                .dispatch("click");
+        },
+
+        async submitSettingsName(firstName, lastName) {
+            profileElements["settings-first-name"].value =
+                firstName;
+
+            profileElements["settings-last-name"].value =
+                lastName;
+
+            await profileElements["settings-name-form"]
+                .dispatch("submit");
+        },
+
+        async submitSettingsPIN(currentPIN, newPIN, confirmPIN) {
+            profileElements["settings-current-pin"].value =
+                currentPIN;
+
+            profileElements["settings-new-pin"].value =
+                newPIN;
+
+            profileElements["settings-confirm-pin"].value =
+                confirmPIN;
+
+            await profileElements["settings-pin-form"]
                 .dispatch("submit");
         },
 
@@ -2752,6 +2802,743 @@ async () => {
     await pending;
 
     assertUnlocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        recoveredSessionToken
+    );
+});
+
+async function runSettingsWorkspace() {
+    const result = await runFrontend({
+        testProfileWorkflow: true,
+        fragment: validFragment,
+        responses: [
+            ...successfulResponses(),
+            configuredProfileResponse()
+        ]
+    });
+
+    await result.openSettings();
+
+    return result;
+}
+
+function updatedInvestigatorResponse() {
+    return createResponse(200, {
+        configured: true,
+        investigator: {
+            first_name: "Alice",
+            last_name: "Morgan"
+        }
+    });
+}
+
+function assertSettingsPINsCleared(result) {
+    for (const id of [
+        "settings-current-pin",
+        "settings-new-pin",
+        "settings-confirm-pin"
+    ]) {
+        assert.equal(
+            result.profileElements[id].value,
+            ""
+        );
+
+        assert.equal(
+            result.profileElements[id].type,
+            "password"
+        );
+    }
+
+    assert.equal(
+        result.profileElements["settings-show-pin"].checked,
+        false
+    );
+}
+
+test("Unauthenticated workspace cannot access settings",
+async () => {
+    const result = await runFrontend();
+
+    await result.openSettings();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+});
+
+test("Incomplete profile setup cannot access settings",
+async () => {
+    const result = await runProfileSetup();
+
+    await result.openSettings();
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+});
+
+test("Authenticated investigator can access settings",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-first-name"].value,
+        "Jane"
+    );
+
+    assert.equal(
+        result.profileElements["settings-last-name"].value,
+        "Doe"
+    );
+});
+
+test("Closing settings restores investigator workspace",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    await result.closeSettings();
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["investigator-workspace"].hidden,
+        false
+    );
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        false
+    );
+});
+
+test("Name update changes displayed investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        updatedInvestigatorResponse()
+    );
+
+    await result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Alice Morgan"
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        false
+    );
+
+    await result.closeSettings();
+    await result.openSettings();
+
+    assert.equal(
+        result.profileElements["settings-first-name"].value,
+        "Alice"
+    );
+
+    assert.equal(
+        result.profileElements["settings-last-name"].value,
+        "Morgan"
+    );
+});
+
+test("Name update uses authenticated PUT request",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        updatedInvestigatorResponse()
+    );
+
+    await result.submitSettingsName(
+        " Alice ",
+        " Morgan "
+    );
+
+    const request = result.requests.at(-1);
+
+    assert.equal(request.url, "/api/profile/name");
+    assert.equal(request.options.method, "PUT");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+
+    assert.equal(
+        request.options.referrerPolicy,
+        "no-referrer"
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + result.sessionEntries[SESSION_KEY]
+    );
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        {
+            first_name: "Alice",
+            last_name: "Morgan"
+        }
+    );
+});
+
+test("Missing name prevents settings transmission",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitSettingsName("", "Morgan");
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+});
+
+test("Rejected name update preserves existing investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(400, {}));
+
+    await result.submitSettingsName("123", "Morgan");
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+});
+
+test("Malformed name response does not modify investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        createResponse(200, {
+            configured: true,
+            investigator: null
+        })
+    );
+
+    await result.submitSettingsName("Alice", "Morgan");
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        "Jane Doe"
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+});
+
+test("Successful PIN change preserves authenticated session",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const originalToken =
+        result.sessionEntries[SESSION_KEY];
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.sessionEntries[SESSION_KEY],
+        originalToken
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("PIN change uses authenticated restricted PUT request",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    const request = result.requests.at(-1);
+
+    assert.equal(request.url, "/api/profile/pin");
+    assert.equal(request.options.method, "PUT");
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+
+    assert.equal(
+        request.options.referrerPolicy,
+        "no-referrer"
+    );
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + result.sessionEntries[SESSION_KEY]
+    );
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        {
+            current_pin: "0042",
+            new_pin: "0099",
+            confirm_pin: "0099"
+        }
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Invalid PIN format prevents settings transmission",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitSettingsPIN(
+        "0042",
+        "123",
+        "123"
+    );
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Mismatched new PINs prevent settings transmission",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const requestCount = result.requests.length;
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "1234"
+    );
+
+    assert.equal(
+        result.requests.length,
+        requestCount
+    );
+
+    assert.match(
+        result.profileElements["settings-error"].textContent,
+        /do not match/
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Incorrect current PIN allows immediate retry",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(403, {}));
+
+    await result.submitSettingsPIN(
+        "1111",
+        "0099",
+        "0099"
+    );
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["settings-pin-submit"].disabled,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+
+    result.queueResponse(createResponse(204, null));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        false
+    );
+});
+
+test("Settings PIN visibility controls all PIN fields",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    const checkbox =
+        result.profileElements["settings-show-pin"];
+
+    checkbox.checked = true;
+
+    await checkbox.dispatch("change");
+
+    for (const id of [
+        "settings-current-pin",
+        "settings-new-pin",
+        "settings-confirm-pin"
+    ]) {
+        assert.equal(
+            result.profileElements[id].type,
+            "text"
+        );
+    }
+
+    checkbox.checked = false;
+
+    await checkbox.dispatch("change");
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Closing settings clears unfinished PIN changes",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.profileElements["settings-current-pin"].value =
+        "0042";
+
+    result.profileElements["settings-new-pin"].value =
+        "0099";
+
+    result.profileElements["settings-confirm-pin"].value =
+        "0099";
+
+    await result.closeSettings();
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Session expiration removes settings and investigator data",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.profileElements["settings-current-pin"].value =
+        "0042";
+
+    result.profileElements["settings-new-pin"].value =
+        "0099";
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-open"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-first-name"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["settings-last-name"].value,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        ""
+    );
+
+    assertSettingsPINsCleared(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Expired name update opens PIN recovery",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Expired PIN update opens PIN recovery",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assertLocked(result);
+
+    assertSettingsPINsCleared(result);
+
+    assert.equal(
+        result.profileElements["session-unlock"].hidden,
+        false
+    );
+});
+
+test("Settings network failure does not report success",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    result.queueResponse(
+        new Error("Synthetic settings network failure")
+    );
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-error"].hidden,
+        false
+    );
+
+    assertSettingsPINsCleared(result);
+});
+
+test("Pending settings operation prevents overlapping requests",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const requestCount = result.requests.length;
+
+    const pending = result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    assert.equal(
+        result.profileElements["settings-name-submit"].disabled,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["settings-pin-submit"].disabled,
+        true
+    );
+
+    await result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    await result.closeSettings();
+
+    assert.equal(
+        result.requests.length,
+        requestCount + 1
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        false
+    );
+
+    completeResponse(updatedInvestigatorResponse());
+
+    await pending;
+
+    assert.equal(
+        result.profileElements["settings-name-submit"].disabled,
+        false
+    );
+});
+
+test("Late name update cannot restore expired investigator",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitSettingsName(
+        "Alice",
+        "Morgan"
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    completeResponse(updatedInvestigatorResponse());
+
+    await pending;
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["investigator-name"].textContent,
+        ""
+    );
+
+    assert.equal(
+        result.profileElements["investigator-settings"].hidden,
+        true
+    );
+});
+
+test("Late PIN response cannot modify recovered session",
+async () => {
+    const result = await runSettingsWorkspace();
+
+    let completeResponse;
+
+    result.queueResponse(
+        new Promise(resolve => {
+            completeResponse = resolve;
+        })
+    );
+
+    const pending = result.submitSettingsPIN(
+        "0042",
+        "0099",
+        "0099"
+    );
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    queueSuccessfulRecovery(result);
+
+    await result.submitUnlock("0099");
+
+    assertUnlocked(result);
+
+    await result.openSettings();
+
+    completeResponse(createResponse(204, null));
+
+    await pending;
+
+    assertUnlocked(result);
+
+    assert.equal(
+        result.profileElements["settings-success"].hidden,
+        true
+    );
 
     assert.equal(
         result.sessionEntries[SESSION_KEY],
