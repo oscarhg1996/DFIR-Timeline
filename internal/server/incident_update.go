@@ -27,10 +27,9 @@ type incidentUpdateRequest struct {
 }
 
 type incidentUpdateResponse struct {
-	incident.VersionedIncident
+	incidentRecordResponse
 
-	RevisionExact string                   `json:"revision_exact"`
-	Maintenance   incident.RetentionResult `json:"maintenance"`
+	Maintenance incident.RetentionResult `json:"maintenance"`
 }
 
 type incidentRevisionConflictResponse struct {
@@ -198,11 +197,8 @@ func updateIncidentHandler(
 				w,
 				http.StatusOK,
 				incidentUpdateResponse{
-					VersionedIncident: result,
-					RevisionExact: strconv.FormatUint(
-						result.Record.Revision, 10,
-					),
-					Maintenance: maintenance,
+					incidentRecordResponse: newIncidentRecordResponse(result),
+					Maintenance:            maintenance,
 				},
 			)
 

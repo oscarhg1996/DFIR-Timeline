@@ -207,10 +207,12 @@ func createIncidentHandler(
 			writeIncidentJSON(
 				w,
 				http.StatusCreated,
-				incident.VersionedIncident{
-					Record:       record,
-					VersionToken: token,
-				},
+				newIncidentRecordResponse(
+					incident.VersionedIncident{
+						Record:       record,
+						VersionToken: token,
+					},
+				),
 			)
 		}
 	}

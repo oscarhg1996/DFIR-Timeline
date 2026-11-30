@@ -9,7 +9,7 @@ import (
 )
 
 type incidentCatalogResponse struct {
-	Incidents []incident.CatalogEntry `json:"incidents"`
+	Incidents []incidentCatalogEntryResponse `json:"incidents"`
 }
 
 type incidentErrorResponse struct {
@@ -73,9 +73,7 @@ func listIncidentsHandler(
 		writeIncidentJSON(
 			w,
 			http.StatusOK,
-			incidentCatalogResponse{
-				Incidents: catalog,
-			},
+			newIncidentCatalogResponse(catalog),
 		)
 	}
 }
@@ -142,7 +140,7 @@ func getIncidentHandler(
 			writeIncidentJSON(
 				w,
 				http.StatusOK,
-				record,
+				newIncidentRecordResponse(record),
 			)
 		}
 	}
