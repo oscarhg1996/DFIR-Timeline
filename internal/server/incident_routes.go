@@ -61,4 +61,16 @@ func registerIncidentRoutes(
 			inspectIncidentRecoveryHandler(store),
 		),
 	)
+
+	mux.Handle(
+		"POST /api/incidents/{id}/restore",
+		requirePassiveSession(
+			manager,
+			restoreIncidentHandler(
+				store,
+				profileStore,
+				expectedOrigin,
+			),
+		),
+	)
 }
