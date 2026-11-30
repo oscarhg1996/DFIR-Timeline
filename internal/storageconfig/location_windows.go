@@ -24,9 +24,9 @@ var getDriveType = syscall.NewLazyDLL(
 	"kernel32.dll",
 ).NewProc("GetDriveTypeW")
 
-// ValidateLocation checks an explicitly selected existing
+// InspectLocation checks an explicitly selected existing
 // local storage directory.
-func ValidateLocation(directory string) error {
+func InspectLocation(directory string) error {
 	config := Config{
 		SchemaVersion: SchemaVersion,
 		Mode:          ModeCustom,
@@ -127,7 +127,7 @@ func ValidateLocation(directory string) error {
 		return ErrInvalidLocation
 	}
 
-	return probeWriteAccess(root)
+	return nil
 }
 
 func probeWriteAccess(root *os.Root) error {
@@ -165,4 +165,22 @@ func probeWriteAccess(root *os.Root) error {
 	}
 
 	return nil
+}
+
+// ValidateLocation checks the directory and its write access.
+// Callers must check protected directory separation first.
+func ValidateLocation(directory string) error {
+	if err := InspectLocation(directory); err != nil {
+		return err
+	}
+
+	root, err := os.OpenRoot(directory)
+
+	if err != nil {
+		return ErrInvalidLocation
+	}
+
+	defer root.Close()
+
+	return probeWriteAccess(root)
 }

@@ -11,3 +11,7 @@ var ErrInvalidLocation = errors.New(
 func ValidateLocation(directory string) error {
 	return ErrInvalidLocation
 }
+
+func InspectLocation(directory string) error {
+	return ErrInvalidLocation
+}

@@ -51,7 +51,7 @@ func run() error {
 		return fmt.Errorf("initialize profile store: %w", err)
 	}
 
-	incidentStore, err := incident.OpenDefaultStore()
+	incidentStore, err := openConfiguredIncidentStore(directory)
 
 	if err != nil {
 		log.Print(
