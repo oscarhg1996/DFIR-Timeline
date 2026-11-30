@@ -53,4 +53,12 @@ func registerIncidentRoutes(
 			),
 		),
 	)
+
+	mux.Handle(
+		"GET /api/incidents/{id}/recovery",
+		requirePassiveSession(
+			manager,
+			inspectIncidentRecoveryHandler(store),
+		),
+	)
 }
