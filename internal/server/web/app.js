@@ -869,11 +869,18 @@
     }
 
     async function recordInvestigatorActivity(event) {
+        if (event.isTrusted !== true ||
+            document.visibilityState !== "visible") {
+            return;
+        }
+
+        return notifyInvestigatorActivity();
+    }
+
+    async function notifyInvestigatorActivity() {
         if (
             !activityTracking ||
             sessionToken === null ||
-            event.isTrusted !== true ||
-            document.visibilityState !== "visible" ||
             activityPending
         ) {
             return;
@@ -1470,7 +1477,8 @@
                 }
 
                 return profileRequest(path, method, payload);
-            }
+            },
+            notifyInvestigatorActivity
         );
     } catch {
         lockWorkspace("Incident workspace initialization failed.");

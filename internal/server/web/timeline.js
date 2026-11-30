@@ -8,7 +8,8 @@
         request,
         onUnauthorized,
         metadataBlocksNavigation = () => false,
-        saveDisplayTimezone = async () => false
+        saveDisplayTimezone = async () => false,
+        notifyActivity = () => {}
     ) {
         const names = [
             "section", "form", "date", "time", "zone", "offset",
@@ -175,6 +176,16 @@
                 if (data.type === "closed") {
                     closeQuickInput();
                     controls();
+                    return;
+                }
+
+                if (data.type === "activity") {
+                    if (connection.connected &&
+                        !connection.uncertain &&
+                        current()) {
+                        await notifyActivity();
+                    }
+
                     return;
                 }
 

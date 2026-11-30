@@ -41,6 +41,37 @@
     let terminated = false;
     let uncertain = false;
     let sequence = 0;
+    let lastActivity = null;
+
+    function reportActivity(event) {
+        if (!connected || terminated ||
+            event.isTrusted !== true ||
+            document.visibilityState !== "visible") {
+            return;
+        }
+
+        const now = Date.now();
+
+        if (lastActivity !== null &&
+            now - lastActivity < 60000) {
+            return;
+        }
+
+        lastActivity = now;
+
+        channel.postMessage({
+            type: "activity"
+        });
+    }
+
+    for (const name of [
+        "pointerdown", "keydown", "input", "wheel"
+    ]) {
+        document.addEventListener?.(
+            name, reportActivity,
+            { capture: true, passive: true }
+        );
+    }
     let lastContact = Date.now();
     let timer = null;
 

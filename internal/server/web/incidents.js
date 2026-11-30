@@ -1025,7 +1025,8 @@
         onUnauthorized,
         onBack,
         requestUpdate,
-        requestTimeline
+        requestTimeline,
+        notifyActivity = () => {}
     ) {
         const ids = {
             section: "incident-workspace",
@@ -1066,7 +1067,8 @@
                 requestTimeline,
                 onUnauthorized,
                 () => editor.blocksNavigation(),
-                zone => editor.changeDisplayTimezone(zone)
+                zone => editor.changeDisplayTimezone(zone),
+                notifyActivity
             )
             : null;
 
@@ -2482,7 +2484,7 @@
         });
     }
 
-    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate, requestRestore, requestTimeline) {
+    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate, requestRestore, requestTimeline, notifyActivity = () => {}) {
         const ui = {
             section: document.getElementById("incident-catalog"),
             refresh: document.getElementById("incident-refresh"),
@@ -2512,7 +2514,8 @@
             onUnauthorized,
             show,
             requestUpdate,
-            requestTimeline
+            requestTimeline,
+            notifyActivity
         );
 
         const recovery = createRecoveryWorkspace(
