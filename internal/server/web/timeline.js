@@ -7,7 +7,8 @@
     function createTimeline(
         request,
         onUnauthorized,
-        metadataBlocksNavigation = () => false
+        metadataBlocksNavigation = () => false,
+        saveDisplayTimezone = async () => false
     ) {
         const names = [
             "section", "form", "date", "time", "zone", "offset",
@@ -44,6 +45,70 @@
         let view = "analyst";
         let displayZone = "UTC";
         let presentationIndex = 0;
+        let timezonePending = false;
+
+        const displayControls =
+            document.getElementById("timeline-display-controls");
+
+        const displaySelect =
+            document.getElementById("timeline-display-select");
+
+        function synchronizeDisplayTimezone() {
+            if (!displaySelect) return;
+
+            if (displaySelect.options &&
+                !Array.from(displaySelect.options).some(
+                    option => option.value === displayZone
+                )) {
+                const option = document.createElement("option");
+                option.value = displayZone;
+                option.textContent = displayZone;
+                displaySelect.append(option);
+            }
+
+            displaySelect.value = displayZone;
+        }
+
+        displaySelect?.addEventListener("change", async () => {
+            const desired = displaySelect.value;
+
+            synchronizeDisplayTimezone();
+
+            if (view !== "analyst" ||
+                !identifier || !baseline ||
+                pending || blocked || dirty ||
+                timezonePending ||
+                metadataBlocksNavigation() ||
+                desired === displayZone) {
+                return;
+            }
+
+            const originalGeneration = generation;
+
+            timezonePending = true;
+            controls();
+
+            try {
+                const saved = await saveDisplayTimezone(desired);
+
+                if (generation !== originalGeneration) return;
+
+                message(saved
+                    ? "Display timezone saved locally."
+                    : "Timezone change not confirmed. Review investigation metadata.");
+
+            } catch {
+                if (generation === originalGeneration) {
+                    message("Unable to confirm timezone change.");
+                }
+            } finally {
+                if (generation === originalGeneration) {
+                    timezonePending = false;
+                    synchronizeDisplayTimezone();
+                    controls();
+                }
+            }
+        });
 
         const palette = Object.freeze({
             gray: "Gray",
@@ -487,6 +552,12 @@ presentation.previous.disabled =
             const presenter = view === "presenter";
             const analyst = view === "analyst";
 
+            if (displayControls) {
+                displayControls.hidden = !analyst;
+            }
+
+            synchronizeDisplayTimezone();
+
             filters.section.hidden = !analyst;
 
             if (!analyst) {
@@ -522,7 +593,7 @@ presentation.previous.disabled =
                 !identifier ||
                 pending ||
                 dirty ||
-                blocked ||
+                blocked || timezonePending ||
                 metadataBlocksNavigation()) {
 
                 message("Resolve pending or unsaved changes before switching views.");
@@ -554,6 +625,8 @@ presentation.previous.disabled =
 
             zoneLabel.textContent =
                 "Display timezone: " + displayZone;
+
+            synchronizeDisplayTimezone();
 
             if (baseline) {
                 render();
@@ -885,7 +958,13 @@ presentation.previous.disabled =
 
         function controls() {
             const available = identifier !== null &&
-                baseline !== null && !pending && !blocked;
+                baseline !== null && !pending && !blocked &&
+                !timezonePending;
+
+            if (displaySelect) {
+                displaySelect.disabled =
+                    !available || dirty;
+            }
 
             for (const field of fields) {
                 field.disabled = !available;
@@ -905,14 +984,15 @@ presentation.previous.disabled =
             ui.submit.disabled = !available;
             ui.cancel.disabled = pending ||
                 (blocked && !reviewed);
-            ui.refresh.disabled = pending || identifier === null;
+            ui.refresh.disabled =
+                pending || timezonePending || identifier === null;
 
             views.refresh.disabled = ui.refresh.disabled;
 
             for (const name of ["input", "analyst", "presenter"]) {
                 views[name].disabled =
                     identifier === null ||
-                    pending || dirty || blocked;
+                    pending || dirty || blocked || timezonePending;
             }
 
             ui.submit.textContent = selected
@@ -963,6 +1043,7 @@ presentation.previous.disabled =
 
             view = "analyst";
             displayZone = "UTC";
+            timezonePending = false;
             clearPresentation();
             resetAudit();
 
@@ -1223,7 +1304,7 @@ presentation.previous.disabled =
         }
 
         async function refresh() {
-            if (!identifier || pending) {
+            if (!identifier || pending || timezonePending) {
                 return;
             }
 
@@ -1301,7 +1382,7 @@ presentation.previous.disabled =
         }
 
         async function mutate(method, path, payload) {
-            if (pending || blocked || !baseline) return;
+            if (pending || blocked || timezonePending || !baseline) return;
 
             const original = baseline;
             const id = identifier;
@@ -1398,7 +1479,7 @@ presentation.previous.disabled =
         async function submit(event) {
             event.preventDefault();
 
-            if (pending || blocked || !baseline) return;
+            if (pending || blocked || timezonePending || !baseline) return;
 
             const payload = {
                 ...versionFields(),
@@ -1532,7 +1613,8 @@ presentation.previous.disabled =
             show,
             reset,
             setDisplayTimezone,
-            blocksNavigation: () => pending || dirty || blocked
+            blocksNavigation: () =>
+                pending || dirty || blocked || timezonePending
         });
     }
 
