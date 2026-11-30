@@ -74,6 +74,7 @@ func registerIncidentRoutes(
 		),
 	)
 
+	registerTimelineAuditRoutes(mux, manager, store)
 	registerTimelineRoutes(
 		mux,
 		manager,

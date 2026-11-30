@@ -542,6 +542,27 @@
 
     <p id="timeline-status" class="muted" role="status"></p>
 
+    <details id="timeline-audit-panel">
+        <summary>Investigation Audit History</summary>
+
+        <p class="muted">
+            Read-only event change history.
+            Deleted event information is retained.
+        </p>
+
+        <p id="timeline-audit-status" role="status"
+           class="muted"></p>
+
+        <ul id="timeline-audit-list"
+            class="incident-list"></ul>
+
+        <button id="timeline-audit-more"
+                class="secondary-button"
+                type="button" hidden disabled>
+            Load Older Entries
+        </button>
+    </details>
+
     <h3>Recorded Events</h3>
 
     <ul id="timeline-list"

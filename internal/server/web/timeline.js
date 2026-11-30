@@ -37,6 +37,263 @@
         let reviewed = false;
         let dirty = false;
 
+        const audit = {
+            panel: document.getElementById("timeline-audit-panel"),
+            status: document.getElementById("timeline-audit-status"),
+            list: document.getElementById("timeline-audit-list"),
+            more: document.getElementById("timeline-audit-more")
+        };
+
+        if (Object.values(audit).some(element => !element)) {
+            throw new Error("Audit interface unavailable");
+        }
+
+        let auditGeneration = 0;
+        let auditPending = false;
+        let auditBefore = 0;
+
+        function resetAudit() {
+            auditGeneration++;
+            auditPending = false;
+            auditBefore = 0;
+            audit.panel.open = false;
+            audit.list.replaceChildren();
+            audit.status.textContent = "";
+            audit.more.hidden = true;
+            audit.more.disabled = true;
+        }
+
+        function renderAuditEntry(entry) {
+            const actions = {
+                event_created: "Event created",
+                event_updated: "Event edited",
+                event_deleted: "Event deleted"
+            };
+
+            if (!entry ||
+                !Number.isSafeInteger(entry.sequence) ||
+                entry.sequence < 1 ||
+                !Object.hasOwn(actions, entry.action) ||
+                !UUID.test(entry.event_id ?? "") ||
+                typeof entry.timestamp !== "string" ||
+                !entry.timestamp.endsWith("Z") ||
+                !Number.isFinite(Date.parse(entry.timestamp)) ||
+                typeof entry.investigator?.first_name !== "string" ||
+                typeof entry.investigator?.last_name !== "string") {
+                throw new Error("Invalid audit entry");
+            }
+
+            const event = entry.after || entry.before;
+
+            if (!event ||
+                event.event_id !== entry.event_id ||
+                typeof event.title !== "string") {
+                throw new Error("Invalid audit event");
+            }
+
+            const item = document.createElement("li");
+            item.classList.add("incident-entry");
+
+            function addText(tag, value) {
+                const element = document.createElement(tag);
+                element.textContent = value;
+                item.append(element);
+            }
+
+            addText("h4", actions[entry.action] + ": " + event.title);
+
+            addText(
+                "p",
+                "#" + entry.sequence + " | " + entry.timestamp
+            );
+
+            addText(
+                "p",
+                "Investigator: " +
+                entry.investigator.first_name + " " +
+                entry.investigator.last_name
+            );
+
+            addText("p", "Event ID: " + entry.event_id);
+
+            if (entry.action === "event_updated") {
+                if (!entry.before || !entry.after ||
+                    entry.before.event_id !== entry.event_id ||
+                    entry.after.event_id !== entry.event_id) {
+                    throw new Error("Invalid audit modification");
+                }
+
+                const fields = [
+                    ["title", "Title"],
+                    ["description", "Description"],
+                    ["evidence_source", "Evidence source"],
+                    ["hidden_from_presentation", "Presentation visibility"],
+                    ["timestamp", "Source timestamp"]
+                ];
+
+                const changes = document.createElement("details");
+                const summary = document.createElement("summary");
+
+                summary.textContent = "View changed fields";
+                changes.append(summary);
+
+                function display(value) {
+                    return typeof value === "object"
+                        ? JSON.stringify(value)
+                        : String(value);
+                }
+
+                for (const [key, label] of fields) {
+                    const before = display(entry.before[key]);
+                    const after = display(entry.after[key]);
+
+                    if (before === after) continue;
+
+                    const change = document.createElement("p");
+
+                    change.textContent =
+                        label + "\nBefore: " + before +
+                        "\nAfter: " + after;
+
+                    changes.append(change);
+                }
+
+                item.append(changes);
+            }
+
+            if (entry.action === "event_deleted") {
+                addText(
+                    "p",
+                    "Removed from active timeline. Historical record retained."
+                );
+            }
+
+            return item;
+        }
+
+        async function loadAudit(append = false) {
+            if (!identifier || !baseline ||
+                pending || blocked || auditPending ||
+                !audit.panel.open) {
+                return;
+            }
+
+            if (append && auditBefore === 0) return;
+
+            const id = identifier;
+            const original = baseline;
+            const version = auditGeneration;
+            const before = append ? auditBefore : 0;
+
+            const current = () =>
+                auditGeneration === version &&
+                identifier === id &&
+                baseline === original &&
+                audit.panel.open;
+
+            auditPending = true;
+            audit.more.disabled = true;
+
+            if (!append) {
+                audit.list.replaceChildren();
+            }
+
+            audit.status.textContent = "Loading audit history...";
+
+            try {
+                const path =
+                    "/api/incidents/" + id + "/timeline/audit" +
+                    "?version=" + original.version_token +
+                    (before ? "&before=" + before : "");
+
+                const response = await request(path, "GET");
+
+                if (!current()) return;
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (response.status !== 200) {
+                    throw new Error("Audit unavailable");
+                }
+
+                const data = await response.json();
+
+                if (!current()) return;
+
+                if (data?.incident_id !== id ||
+                    data.version_token !== original.version_token ||
+                    data.revision_exact !== original.revision_exact ||
+                    !Array.isArray(data.entries) ||
+                    data.entries.length > 50 ||
+                    !Number.isSafeInteger(data.next_before) ||
+                    data.next_before < 0) {
+                    throw new Error("Invalid audit response");
+                }
+
+                const end = before
+                    ? before - 1
+                    : original.audit_count;
+
+                const expectedCount = Math.min(50, end);
+
+                if (data.entries.length !== expectedCount) {
+                    throw new Error("Incomplete audit page");
+                }
+
+                const expectedNext =
+                    end > 50 ? end - 49 : 0;
+
+                if (data.next_before !== expectedNext) {
+                    throw new Error("Invalid audit cursor");
+                }
+
+                const items = data.entries.map((entry, index) => {
+                    if (entry.sequence !== end - index) {
+                        throw new Error("Invalid audit ordering");
+                    }
+
+                    return renderAuditEntry(entry);
+                });
+
+                audit.list.append(...items);
+                auditBefore = data.next_before;
+
+                audit.status.textContent =
+                    original.audit_count + " recorded changes.";
+
+                audit.more.hidden = auditBefore === 0;
+
+            } catch {
+                if (current()) {
+                    audit.status.textContent =
+                        "Unable to load audit history. Refresh the timeline.";
+                    auditBefore = 0;
+                    audit.more.hidden = true;
+                }
+            } finally {
+                if (current()) {
+                    auditPending = false;
+                    audit.more.disabled = auditBefore === 0;
+                }
+            }
+        }
+
+        audit.panel.addEventListener("toggle", () => {
+            auditGeneration++;
+            auditPending = false;
+
+            if (audit.panel.open) {
+                return loadAudit(false);
+            }
+        });
+
+        audit.more.addEventListener("click", () =>
+            loadAudit(true)
+        );
+
         function message(value) {
             ui.status.textContent = value;
         }
@@ -93,6 +350,7 @@
             reviewed = false;
 
             clearForm(false);
+            resetAudit();
 
             ui.section.hidden = true;
             ui.list.replaceChildren();
@@ -279,6 +537,7 @@
 
                 if (!current()) return;
 
+                resetAudit();
                 baseline = validate(data, id);
                 reviewed = true;
                 render();
@@ -318,6 +577,7 @@
 
             pending = true;
             controls();
+            resetAudit();
             message("Saving timeline...");
 
             try {
@@ -370,6 +630,7 @@
                     throw new Error("Unexpected event count");
                 }
 
+                resetAudit();
                 baseline = next;
                 clearForm();
                 render();

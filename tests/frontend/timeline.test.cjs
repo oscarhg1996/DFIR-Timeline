@@ -1,0 +1,582 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(
+    path.join(
+        __dirname,
+        "../../internal/server/web/timeline.js"
+    ),
+    "utf8"
+);
+
+const CASE_ID = "00000000-0000-4000-8000-000000000001";
+const EVENT_ID = "00000000-0000-4000-8000-000000000002";
+
+const HASH_A = "a".repeat(64);
+const HASH_B = "b".repeat(64);
+
+class Element {
+    constructor(tagName = "div") {
+        this.tagName = tagName;
+        this.value = "";
+        this.checked = false;
+        this.hidden = false;
+        this.disabled = false;
+        this.open = false;
+        this.textContent = "";
+        this.children = [];
+        this.listeners = new Map();
+
+        this.classList = {
+            add() {},
+            remove() {}
+        };
+    }
+
+    set innerHTML(value) {
+        throw new Error("Unsafe HTML assignment");
+    }
+
+    insertAdjacentHTML() {
+        throw new Error("Unsafe HTML insertion");
+    }
+
+    append(...elements) {
+        this.children.push(...elements);
+    }
+
+    replaceChildren(...elements) {
+        this.children = elements;
+    }
+
+    querySelectorAll(selector) {
+        return this.children.flatMap(child => [
+            ...(child.tagName === selector ? [child] : []),
+            ...child.querySelectorAll(selector)
+        ]);
+    }
+
+    addEventListener(name, handler) {
+        if (!this.listeners.has(name)) {
+            this.listeners.set(name, []);
+        }
+
+        this.listeners.get(name).push(handler);
+    }
+
+    async fire(name) {
+        for (const handler of this.listeners.get(name) || []) {
+            await handler({
+                preventDefault() {}
+            });
+        }
+    }
+}
+
+function eventRecord(overrides = {}) {
+    return {
+        event_id: EVENT_ID,
+        revision: 1,
+        title: "Synthetic event",
+        description: "Synthetic description",
+        evidence_source: "Synthetic logs",
+        hidden_from_presentation: false,
+        timestamp: {
+            date: "2026-11-30",
+            time: "10:00",
+            timezone: "UTC",
+            offset_seconds: 0,
+            precision: "minute",
+            utc: "2026-11-30T10:00:00Z"
+        },
+        ...overrides
+    };
+}
+
+function snapshot(
+    events = [],
+    revision = 0,
+    token = HASH_A
+) {
+    return {
+        schema_version: 1,
+        incident_id: CASE_ID,
+        revision_exact: String(revision),
+        version_token: token,
+        events,
+        audit_count: revision
+    };
+}
+
+function response(status, data) {
+    return {
+        status,
+        async json() {
+            return data;
+        }
+    };
+}
+
+function harness() {
+    const elements = new Map();
+    const requests = [];
+    const queued = [];
+
+    let unauthorized = 0;
+    let confirmed = true;
+
+    function element(id) {
+        if (!elements.has(id)) {
+            elements.set(id, new Element());
+        }
+
+        return elements.get(id);
+    }
+
+    const document = {
+        getElementById: element,
+        createElement: tag => new Element(tag)
+    };
+
+    const window = {
+        confirm: () => confirmed
+    };
+
+    vm.runInNewContext(source, {
+        document,
+        window
+    });
+
+    const controller = window.createTimeline(
+        async (path, method, payload) => {
+            requests.push({ path, method, payload });
+
+            if (queued.length === 0) {
+                throw new Error("Unexpected HTTP request");
+            }
+
+            return await queued.shift()();
+        },
+        () => {
+            unauthorized++;
+        }
+    );
+
+    return {
+        controller,
+        requests,
+        ui: name => element("timeline-" + name),
+        queue(status, data) {
+            queued.push(() => response(status, data));
+        },
+        fail() {
+            queued.push(() => {
+                throw new Error("Simulated transport failure");
+            });
+        },
+        defer() {
+            let resolve;
+
+            const promise = new Promise(done => {
+                resolve = done;
+            });
+
+            queued.push(() => promise);
+
+            return resolve;
+        },
+        unauthorized: () => unauthorized,
+        confirm: value => {
+            confirmed = value;
+        }
+    };
+}
+
+async function open(h, data = snapshot()) {
+    h.queue(200, data);
+    await h.controller.show(CASE_ID);
+}
+
+async function enterEvent(h, title = "Synthetic event") {
+    h.ui("date").value = "2026-11-30";
+    h.ui("time").value = "10:00";
+    h.ui("zone").value = "UTC";
+    h.ui("title").value = title;
+
+    await h.ui("title").fire("input");
+}
+
+function allText(element) {
+    return [
+        element.textContent,
+        ...element.children.map(allText)
+    ].join("\n");
+}
+
+test("Timeline opens with an empty valid record", async () => {
+    const h = harness();
+
+    await open(h);
+
+    assert.equal(h.ui("section").hidden, false);
+    assert.equal(h.ui("submit").disabled, false);
+    assert.equal(h.ui("list").children.length, 0);
+    assert.equal(h.controller.blocksNavigation(), false);
+});
+
+test("Timeline submission preserves source precision", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    h.ui("time").value = "10:00:00.123456789";
+
+    h.queue(201, snapshot([eventRecord({
+        timestamp: {
+            date: "2026-11-30",
+            time: "10:00:00.123456789",
+            timezone: "UTC",
+            utc: "2026-11-30T10:00:00.123456789Z"
+        }
+    })], 1, HASH_B));
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(h.requests[1].method, "POST");
+    assert.equal(
+        h.requests[1].payload.time,
+        "10:00:00.123456789"
+    );
+
+    assert.equal(
+        h.requests[1].payload.expected_revision,
+        "0"
+    );
+
+    assert.equal(
+        h.requests[1].payload.expected_version,
+        HASH_A
+    );
+
+    assert.equal(h.ui("title").value, "");
+    assert.equal(h.controller.blocksNavigation(), false);
+});
+
+test("Invalid event response retains investigator input", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    h.queue(400, {
+        message: "Invalid timestamp"
+    });
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(h.ui("title").value, "Synthetic event");
+    assert.equal(h.ui("submit").disabled, false);
+    assert.equal(h.controller.blocksNavigation(), true);
+});
+
+test("Unconfirmed save prevents repeated submission", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    h.fail();
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(h.ui("title").value, "Synthetic event");
+    assert.equal(h.ui("submit").disabled, true);
+    assert.equal(h.controller.blocksNavigation(), true);
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(h.requests.length, 2);
+
+    h.queue(200, snapshot([eventRecord()], 1, HASH_B));
+
+    await h.ui("refresh").fire("click");
+
+    assert.equal(h.ui("submit").disabled, true);
+    assert.equal(h.ui("cancel").disabled, false);
+
+    await h.ui("cancel").fire("click");
+
+    assert.equal(h.controller.blocksNavigation(), false);
+    assert.equal(h.ui("list").children.length, 1);
+});
+
+test("Stale write conflict requires timeline review", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    h.queue(409, {
+        code: "timeline_conflict"
+    });
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(h.ui("submit").disabled, true);
+    assert.equal(h.ui("cancel").disabled, true);
+    assert.equal(h.ui("title").value, "Synthetic event");
+});
+
+test("Concurrent form submissions are blocked", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    const resolve = h.defer();
+
+    const first = h.ui("form").fire("submit");
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(h.requests.length, 2);
+
+    resolve(response(
+        201,
+        snapshot([eventRecord()], 1, HASH_B)
+    ));
+
+    await first;
+
+    assert.equal(h.ui("submit").disabled, false);
+});
+
+test("Session reset ignores delayed save response", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    const resolve = h.defer();
+
+    const pending = h.ui("form").fire("submit");
+
+    h.controller.reset();
+
+    resolve(response(
+        201,
+        snapshot([eventRecord()], 1, HASH_B)
+    ));
+
+    await pending;
+
+    assert.equal(h.ui("section").hidden, true);
+    assert.equal(h.ui("list").children.length, 0);
+    assert.equal(h.ui("title").value, "");
+    assert.equal(h.ui("submit").disabled, true);
+});
+
+test("Unauthorized timeline access invokes session handler", async () => {
+    const h = harness();
+
+    h.queue(401, {});
+
+    await h.controller.show(CASE_ID);
+
+    assert.equal(h.unauthorized(), 1);
+});
+
+test("Event content is rendered as literal text", async () => {
+    const h = harness();
+
+    const content = "<img src=x onerror=alert(1)>";
+
+    await open(h, snapshot([
+        eventRecord({
+            title: content,
+            description: content
+        })
+    ], 1, HASH_B));
+
+    assert.ok(allText(h.ui("list")).includes(content));
+
+    assert.equal(
+        h.ui("list").querySelectorAll("img").length,
+        0
+    );
+});
+
+test("Cancelled deletion sends no mutation", async () => {
+    const h = harness();
+
+    await open(h, snapshot([eventRecord()], 1, HASH_B));
+
+    h.confirm(false);
+
+    const buttons = h.ui("list").querySelectorAll("button");
+
+    const deletion = buttons.find(
+        button => button.textContent === "Delete Event"
+    );
+
+    await deletion.fire("click");
+
+    assert.equal(h.requests.length, 1);
+});
+
+test("Edit preserves unchanged source timestamp", async () => {
+    const h = harness();
+
+    const original = eventRecord();
+
+    await open(h, snapshot([original], 1, HASH_A));
+
+    const edit = h.ui("list").querySelectorAll("button").find(
+        button => button.textContent === "Edit Event"
+    );
+
+    await edit.fire("click");
+
+    h.ui("description").value = "Corrected description";
+
+    h.queue(200, snapshot([
+        {
+            ...original,
+            revision: 2,
+            description: "Corrected description"
+        }
+    ], 2, HASH_B));
+
+    await h.ui("form").fire("submit");
+
+    const request = h.requests[1];
+
+    assert.equal(request.method, "PUT");
+    assert.equal(request.payload.event_revision, "1");
+    assert.equal(request.payload.date, original.timestamp.date);
+    assert.equal(request.payload.time, original.timestamp.time);
+    assert.equal(request.payload.timezone, "UTC");
+    assert.equal(request.payload.utc_offset, "");
+});
+
+test("Audit is loaded read-only and rendered as text", async () => {
+    const h = harness();
+
+    const content = "<script>test</script>";
+    const event = eventRecord({ title: content });
+
+    await open(h, snapshot([event], 1, HASH_B));
+
+    h.queue(200, {
+        incident_id: CASE_ID,
+        revision_exact: "1",
+        version_token: HASH_B,
+        next_before: 0,
+        entries: [{
+            sequence: 1,
+            action: "event_created",
+            event_id: EVENT_ID,
+            timestamp: "2026-11-30T10:00:00Z",
+            investigator: {
+                first_name: "Synthetic",
+                last_name: "Investigator"
+            },
+            after: event
+        }]
+    });
+
+    h.ui("audit-panel").open = true;
+
+    await h.ui("audit-panel").fire("toggle");
+
+    assert.equal(h.requests[1].method, "GET");
+
+    assert.equal(
+        h.requests[1].path,
+        "/api/incidents/" + CASE_ID +
+        "/timeline/audit?version=" + HASH_B
+    );
+
+    assert.ok(
+        allText(h.ui("audit-list")).includes(content)
+    );
+
+    assert.equal(
+        h.ui("audit-list").querySelectorAll("script").length,
+        0
+    );
+});
+
+test("Audit rejects mismatched timeline version", async () => {
+    const h = harness();
+
+    await open(h, snapshot([eventRecord()], 1, HASH_B));
+
+    h.queue(200, {
+        incident_id: CASE_ID,
+        revision_exact: "1",
+        version_token: HASH_A,
+        next_before: 0,
+        entries: []
+    });
+
+    h.ui("audit-panel").open = true;
+
+    await h.ui("audit-panel").fire("toggle");
+
+    assert.equal(h.ui("audit-list").children.length, 0);
+
+    assert.match(
+        h.ui("audit-status").textContent,
+        /Unable to load/
+    );
+});
+
+test("Workspace reset clears audit history", async () => {
+    const h = harness();
+
+    await open(h, snapshot([eventRecord()], 1, HASH_B));
+
+    h.ui("audit-list").append(new Element("li"));
+    h.ui("audit-panel").open = true;
+
+    h.controller.reset();
+
+    assert.equal(h.ui("audit-list").children.length, 0);
+    assert.equal(h.ui("audit-panel").open, false);
+    assert.equal(h.ui("audit-status").textContent, "");
+});
+
+test("Workspace reset ignores delayed audit response", async () => {
+    const h = harness();
+
+    await open(h, snapshot());
+
+    const resolve = h.defer();
+
+    h.ui("audit-panel").open = true;
+
+    const pending = h.ui("audit-panel").fire("toggle");
+
+    h.controller.reset();
+
+    resolve(response(200, {
+        incident_id: CASE_ID,
+        revision_exact: "0",
+        version_token: HASH_A,
+        entries: [],
+        next_before: 0
+    }));
+
+    await pending;
+
+    assert.equal(h.ui("audit-list").children.length, 0);
+    assert.equal(h.ui("audit-status").textContent, "");
+    assert.equal(h.ui("audit-panel").open, false);
+});
