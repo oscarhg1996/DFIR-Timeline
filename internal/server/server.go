@@ -42,6 +42,7 @@ func newWorkspaceSessionServer(
 	store *profile.Store,
 	incidentStore *incident.Store,
 	enableIncidents bool,
+	settings ...*storageSettings,
 ) *http.Server {
 	mux := http.NewServeMux()
 
@@ -88,6 +89,16 @@ func newWorkspaceSessionServer(
 			manager,
 			incidentStore,
 			store,
+			"http://"+expectedHost,
+		)
+	}
+
+	if len(settings) == 1 && settings[0] != nil {
+		registerStorageRoutes(
+			mux,
+			manager,
+			store,
+			settings[0],
 			"http://"+expectedHost,
 		)
 	}

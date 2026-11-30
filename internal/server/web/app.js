@@ -115,7 +115,10 @@
         }
     }
 
+    let storageSettings = null;
+
     function hideSettingsInterface() {
+        storageSettings?.reset();
         settingsUI.section.hidden = true;
 
         settingsUI.firstName.value = "";
@@ -171,10 +174,11 @@
         settingsUI.open.hidden = true;
 
         setSettingsPending(false);
+        void storageSettings?.show();
     }
 
     function closeSettings() {
-        if (settingsPending) {
+        if (settingsPending || storageSettings?.isPending()) {
             return;
         }
 
@@ -1341,6 +1345,45 @@
             settingsUI.confirmPIN.type = type;
         }
     );
+
+    if (typeof window.createStorageSettings === "function") {
+        try {
+            storageSettings = window.createStorageSettings(
+                async (path, method, data) => {
+                    if (
+                        sessionToken === null ||
+                        currentInvestigator === null ||
+                        settingsUI.section.hidden
+                    ) {
+                        throw new Error(
+                            "Investigator session unavailable"
+                        );
+                    }
+
+                    return profileRequest(path, method, data);
+                },
+                offerSessionRecovery
+            );
+        } catch {
+            storageSettings = null;
+
+            const section = document.getElementById(
+                "storage-settings"
+            );
+
+            if (section) {
+                section.hidden = true;
+            }
+        }
+    } else {
+        const section = document.getElementById(
+            "storage-settings"
+        );
+
+        if (section) {
+            section.hidden = true;
+        }
+    }
 
     if (typeof window.createIncidentCatalog !== "function") {
         lockWorkspace("Incident workspace unavailable. Restart the application.");

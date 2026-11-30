@@ -12,12 +12,24 @@ import (
 func openConfiguredIncidentStore(
 	configDirectory string,
 ) (*incident.Store, error) {
+	store, _, err := openConfiguredWorkspaceStorage(
+		configDirectory,
+	)
+
+	return store, err
+}
+
+// openConfiguredWorkspaceStorage preserves the exact
+// configuration used during application startup.
+func openConfiguredWorkspaceStorage(
+	configDirectory string,
+) (*incident.Store, *storageconfig.Config, error) {
 	configStore, err := storageconfig.NewStore(
 		configDirectory,
 	)
 
 	if err != nil {
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"initialize storage configuration: %w", err,
 		)
 	}
@@ -25,17 +37,19 @@ func openConfiguredIncidentStore(
 	config, err := configStore.Load()
 
 	if err != nil {
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"load storage configuration: %w", err,
 		)
 	}
 
-	return openSelectedIncidentStore(
+	store, err := openSelectedIncidentStore(
 		config,
 		configDirectory,
 		incident.DefaultStorageDirectory,
 		incident.OpenDefaultStore,
 	)
+
+	return store, &config, err
 }
 
 // openSelectedIncidentStore separates configuration decisions

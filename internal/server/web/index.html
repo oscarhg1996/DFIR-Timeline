@@ -8,6 +8,7 @@
 
     <link rel="stylesheet" href="/assets/style.css">
     <script src="/assets/incidents.js" defer></script>
+    <script src="/assets/storage.js" defer></script>
     <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -851,6 +852,113 @@
                     Your new PIN will be required the next
                     time your session expires.
                 </p>
+
+                <div class="settings-divider"></div>
+
+                <section id="storage-settings"
+                         aria-labelledby="storage-settings-title">
+
+                    <h4 id="storage-settings-title">
+                        Investigation Storage
+                    </h4>
+
+                    <div class="form-field">
+                        <label for="storage-active-directory">
+                            Active storage location
+                        </label>
+                        <input id="storage-active-directory"
+                               type="text"
+                               readonly>
+                    </div>
+
+                    <p id="storage-availability"
+                       class="muted"
+                       role="status"></p>
+
+                    <div class="form-field">
+                        <label for="storage-configured-directory">
+                            Configured storage location
+                        </label>
+                        <input id="storage-configured-directory"
+                               type="text"
+                               readonly>
+                    </div>
+
+                    <button id="storage-browse"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Browse Location
+                    </button>
+
+                    <button id="storage-default"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Use Default Location
+                    </button>
+
+                    <button id="storage-refresh"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Refresh Storage Status
+                    </button>
+
+                    <div id="storage-confirmation" hidden>
+                        <div class="form-field">
+                            <label for="storage-selected-directory">
+                                Proposed storage location
+                            </label>
+                            <input id="storage-selected-directory"
+                                   type="text"
+                                   readonly>
+                        </div>
+
+                        <label class="checkbox-field">
+                            <input id="storage-approve"
+                                   type="checkbox">
+                            I understand that existing
+                            investigations will not be moved
+                            and a restart is required.
+                        </label>
+
+                        <button id="storage-confirm"
+                                class="primary-button"
+                                type="button"
+                                disabled>
+                            Confirm Storage Change
+                        </button>
+
+                        <button id="storage-discard"
+                                class="secondary-button"
+                                type="button">
+                            Discard Selection
+                        </button>
+                    </div>
+
+                    <p id="storage-restart-required"
+                       class="form-success"
+                       role="status"
+                       hidden>
+                        Restart DFIR-Timeline to activate
+                        the configured storage location.
+                    </p>
+
+                    <p id="storage-message"
+                       role="status"
+                       class="muted"></p>
+
+                    <p class="privacy-note">
+                        Storage changes do not move or delete
+                        existing investigations.
+                        Avoid cloud-synchronized directories
+                        unless permitted by your organization's
+                        evidence-handling policies.
+                    </p>
+                </section>
+
+                <div class="settings-divider"></div>
 
                 <p id="settings-error"
                    class="form-error"

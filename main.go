@@ -51,7 +51,7 @@ func run() error {
 		return fmt.Errorf("initialize profile store: %w", err)
 	}
 
-	incidentStore, err := openConfiguredIncidentStore(directory)
+	incidentStore, activeConfig, err := openConfiguredWorkspaceStorage(directory)
 
 	if err != nil {
 		log.Print(
@@ -69,6 +69,10 @@ func run() error {
 		store,
 		incidentStore,
 		true,
+		server.StorageOptions{
+			ConfigDirectory: directory,
+			ActiveConfig:    activeConfig,
+		},
 	)
 }
 
@@ -107,6 +111,7 @@ func runApplicationWithWorkspace(
 	store *profile.Store,
 	incidentStore *incident.Store,
 	enableIncidents bool,
+	storageOptions ...server.StorageOptions,
 ) error {
 	if ctx.Err() != nil {
 		return nil
@@ -124,7 +129,18 @@ func runApplicationWithWorkspace(
 
 	var app *server.ApplicationServer
 
-	if enableIncidents {
+	if len(storageOptions) > 1 {
+		return errors.New("multiple storage configurations")
+	}
+
+	if enableIncidents && len(storageOptions) == 1 {
+		app, err = server.NewApplicationServerWithStorageSettings(
+			listener.Addr().String(),
+			store,
+			incidentStore,
+			storageOptions[0],
+		)
+	} else if enableIncidents {
 		app, err = server.NewApplicationServerWithWorkspace(
 			listener.Addr().String(),
 			store,
