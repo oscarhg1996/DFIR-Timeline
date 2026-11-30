@@ -29,6 +29,15 @@ function createElement(text = "") {
 
     return {
         textContent: text,
+        children: [],
+
+        append(...children) {
+            this.children.push(...children);
+        },
+
+        replaceChildren(...children) {
+            this.children = [...children];
+        },
         value: "",
         hidden: true,
         disabled: false,
@@ -140,7 +149,13 @@ async function runFrontend(options = {}) {
             "settings-name-submit",
             "settings-pin-submit",
             "settings-error",
-            "settings-success"
+            "settings-success",
+            "incident-catalog",
+            "incident-refresh",
+            "incident-search",
+            "incident-catalog-status",
+            "incident-catalog-error",
+            "incident-list"
         ].map(id => [id, createElement()])
     );
 
@@ -245,6 +260,10 @@ async function runFrontend(options = {}) {
 
     const document = {
         visibilityState: "visible",
+
+        createElement(tag) {
+            return createElement();
+        },
 
         addEventListener(name, callback, options) {
             if (!eventListeners.has(name)) {
@@ -368,6 +387,22 @@ async function runFrontend(options = {}) {
 
         async fetch(url, requestOptions) {
             if (
+                url === "/api/incidents" &&
+                !options.testCatalogWorkflow
+            ) {
+                assert.equal(requestOptions.method, "GET");
+                assert.equal(requestOptions.mode, "same-origin");
+                assert.equal(requestOptions.credentials, "omit");
+                assert.equal(requestOptions.cache, "no-store");
+                assert.equal(requestOptions.redirect, "error");
+                assert.equal(requestOptions.referrerPolicy, "no-referrer");
+                assert.ok(requestOptions.headers.Authorization);
+
+                return createResponse(200, {
+                    incidents: []
+                });
+            }
+            if (
                 url === "/api/profile" &&
                 !options.testProfileWorkflow
             ) {
@@ -402,6 +437,19 @@ async function runFrontend(options = {}) {
 
             return response;
         }
+    });
+
+    const catalogSource = fs.readFileSync(
+        path.join(
+            __dirname,
+            "../../internal/server/web/incidents.js"
+        ),
+        "utf8"
+    );
+
+    vm.runInContext(catalogSource, context, {
+        filename: "incidents.js",
+        timeout: 1000
     });
 
     vm.runInContext(source, context, {
@@ -3543,5 +3591,341 @@ async () => {
     assert.equal(
         result.sessionEntries[SESSION_KEY],
         recoveredSessionToken
+    );
+});
+
+function syntheticCatalogEntry(overrides = {}) {
+    return {
+        incident_id: "00000000-0000-4000-8000-000000000001",
+        state: "available",
+        title: "Synthetic PowerShell Investigation",
+        case_number: "TEST-001",
+        severity: "high",
+        status: "in_progress",
+        revision: 9007199254740992,
+        revision_exact: "9007199254740993",
+        ...overrides
+    };
+}
+
+async function runCatalogFrontend(entries) {
+    return runFrontend({
+        fragment: validFragment,
+        testCatalogWorkflow: true,
+        responses: [
+            ...successfulResponses(),
+            createResponse(200, {
+                incidents: entries
+            })
+        ]
+    });
+}
+
+test("Catalog loads after authentication", async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry()
+    ]);
+
+    assertUnlocked(result);
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-catalog"].hidden, false);
+    assert.equal(ui["incident-list"].children.length, 1);
+    assert.equal(ui["incident-refresh"].disabled, false);
+    assert.equal(ui["incident-search"].disabled, false);
+
+    const request = result.requests.find(
+        entry => entry.url === "/api/incidents"
+    );
+
+    assert.ok(request);
+    assert.equal(request.options.method, "GET");
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+    assert.equal(request.options.referrerPolicy, "no-referrer");
+});
+
+test("Catalog displays exact revision strings", async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry()
+    ]);
+
+    const item =
+        result.profileElements["incident-list"].children[0];
+
+    assert.match(
+        item.children[1].textContent,
+        /Revision 9007199254740993/
+    );
+});
+
+test("Catalog displays investigator content as text", async () => {
+    const title = '<img src=x onerror="alert(1)">';
+
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry({ title })
+    ]);
+
+    const item =
+        result.profileElements["incident-list"].children[0];
+
+    assert.equal(item.children[0].textContent, title);
+    assert.equal(item.children[0].children.length, 0);
+});
+
+test("Catalog displays empty workspace", async () => {
+    const result = await runCatalogFrontend([]);
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-list"].children.length, 0);
+
+    assert.equal(
+        ui["incident-catalog-status"].textContent,
+        "No investigations found."
+    );
+});
+
+test("Catalog supports case-insensitive searching", async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry(),
+        syntheticCatalogEntry({
+            incident_id:
+                "00000000-0000-4000-8000-000000000002",
+            title: "Account Takeover Investigation",
+            case_number: "TEST-002"
+        })
+    ]);
+
+    const ui = result.profileElements;
+
+    ui["incident-search"].value = "POWERSHELL";
+    await ui["incident-search"].dispatch("input");
+
+    assert.equal(ui["incident-list"].children.length, 1);
+
+    assert.equal(
+        ui["incident-list"].children[0].children[0].textContent,
+        "Synthetic PowerShell Investigation"
+    );
+
+    ui["incident-search"].value = "TEST-002";
+    await ui["incident-search"].dispatch("input");
+
+    assert.equal(ui["incident-list"].children.length, 1);
+
+    assert.equal(
+        ui["incident-list"].children[0].children[0].textContent,
+        "Account Takeover Investigation"
+    );
+});
+
+test("Catalog reports unmatched searches", async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry()
+    ]);
+
+    const ui = result.profileElements;
+
+    ui["incident-search"].value = "nonexistent";
+    await ui["incident-search"].dispatch("input");
+
+    assert.equal(ui["incident-list"].children.length, 0);
+
+    assert.equal(
+        ui["incident-catalog-status"].textContent,
+        "No investigations match your search."
+    );
+});
+
+test("Catalog identifies recovery and identity conflicts", async () => {
+    const result = await runCatalogFrontend([
+        {
+            incident_id:
+                "00000000-0000-4000-8000-000000000001",
+            state: "recovery_required"
+        },
+        {
+            incident_id:
+                "00000000-0000-4000-8000-000000000002",
+            state: "identity_conflict"
+        }
+    ]);
+
+    const items =
+        result.profileElements["incident-list"].children;
+
+    assert.equal(items.length, 2);
+
+    assert.equal(
+        items[0].children[0].textContent,
+        "Investigation requires recovery"
+    );
+
+    assert.equal(
+        items[1].children[0].textContent,
+        "Investigation identity conflict"
+    );
+
+    for (const item of items) {
+        assert.equal(
+            item.classList.contains("incident-entry-warning"),
+            true
+        );
+    }
+});
+
+test("Catalog rejects malformed revision metadata", async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry({
+            revision_exact: 9007199254740992
+        })
+    ]);
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-list"].children.length, 0);
+    assert.equal(ui["incident-catalog-error"].hidden, false);
+    assert.equal(ui["incident-search"].disabled, true);
+});
+
+test("Catalog rejects duplicate incident identifiers", async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry(),
+        syntheticCatalogEntry()
+    ]);
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-list"].children.length, 0);
+    assert.equal(ui["incident-catalog-error"].hidden, false);
+});
+
+test("Catalog reports unavailable storage", async () => {
+    const result = await runFrontend({
+        fragment: validFragment,
+        testCatalogWorkflow: true,
+        responses: [
+            ...successfulResponses(),
+            createResponse(503, {
+                code: "storage_unavailable"
+            })
+        ]
+    });
+
+    const ui = result.profileElements;
+
+    assertUnlocked(result);
+    assert.equal(ui["incident-list"].children.length, 0);
+    assert.equal(ui["incident-catalog-error"].hidden, false);
+    assert.equal(ui["incident-refresh"].disabled, false);
+
+    assert.match(
+        ui["incident-catalog-error"].textContent,
+        /storage is unavailable/
+    );
+});
+
+test("Catalog refresh retrieves updated investigations", async () => {
+    const result = await runCatalogFrontend([]);
+
+    const ui = result.profileElements;
+
+    result.queueResponse(createResponse(200, {
+        incidents: [syntheticCatalogEntry()]
+    }));
+
+    await ui["incident-refresh"].dispatch("click");
+
+    assert.equal(ui["incident-list"].children.length, 1);
+
+    const requests = result.requests.filter(
+        entry => entry.url === "/api/incidents"
+    );
+
+    assert.equal(requests.length, 2);
+});
+
+test("Catalog is cleared when session expires", async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry()
+    ]);
+
+    const ui = result.profileElements;
+
+    ui["incident-search"].value = "Sensitive investigation";
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(ui["incident-catalog"].hidden, true);
+    assert.equal(ui["incident-list"].children.length, 0);
+    assert.equal(ui["incident-search"].value, "");
+    assert.equal(ui["incident-catalog-status"].textContent, "");
+    assert.equal(ui["incident-catalog-error"].textContent, "");
+});
+
+test("Catalog ignores delayed responses after session expiration",
+async () => {
+    const result = await runCatalogFrontend([]);
+
+    const ui = result.profileElements;
+
+    let resolveCatalog;
+
+    const delayedResponse = new Promise(resolve => {
+        resolveCatalog = resolve;
+    });
+
+    result.queueResponse(delayedResponse);
+
+    const pendingRefresh =
+        ui["incident-refresh"].dispatch("click");
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    resolveCatalog(createResponse(200, {
+        incidents: [syntheticCatalogEntry()]
+    }));
+
+    await pendingRefresh;
+
+    assert.equal(ui["incident-catalog"].hidden, true);
+    assert.equal(ui["incident-list"].children.length, 0);
+    assert.equal(ui["incident-search"].disabled, true);
+});
+
+test("Catalog does not load before authentication", async () => {
+    const result = await runFrontend({
+        testCatalogWorkflow: true
+    });
+
+    assertLocked(result);
+
+    assert.equal(
+        result.profileElements["incident-catalog"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.requests.some(
+            entry => entry.url === "/api/incidents"
+        ),
+        false
     );
 });

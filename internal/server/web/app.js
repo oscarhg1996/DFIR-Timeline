@@ -18,6 +18,7 @@
     const SESSION_STORAGE_KEY = "dfir-timeline.session-token";
 
     let sessionToken = null;
+    let incidentCatalog = null;
 
     const profileUI = {
         setup: document.getElementById("profile-setup"),
@@ -154,6 +155,7 @@
         settingsUI.lastName.value =
             currentInvestigator.last_name;
 
+        incidentCatalog?.reset();
         profileUI.workspace.hidden = true;
         settingsUI.section.hidden = false;
         settingsUI.open.hidden = true;
@@ -175,6 +177,7 @@
             profileUI.workspace.hidden = false;
             settingsUI.open.hidden = false;
             settingsUI.open.disabled = false;
+            void incidentCatalog?.show();
         }
     }
 
@@ -630,6 +633,8 @@
         workspaceStatus.textContent = "Workspace unlocked";
         applicationStatus.textContent =
             "Investigator profile loaded. Workspace ready.";
+
+        void incidentCatalog?.show();
     }
 
     async function profileRequest(path, method, data) {
@@ -1029,6 +1034,7 @@
     }
 
     function lockWorkspace(message) {
+        incidentCatalog?.reset();
         resetSettings();
         hideUnlockInterface();
         activityPending = false;
@@ -1325,6 +1331,28 @@
             settingsUI.confirmPIN.type = type;
         }
     );
+
+    if (typeof window.createIncidentCatalog !== "function") {
+        lockWorkspace("Incident workspace unavailable. Restart the application.");
+        return;
+    }
+
+    try {
+        incidentCatalog = window.createIncidentCatalog(
+            async () => {
+                if (sessionToken === null ||
+                    currentInvestigator === null) {
+                    throw new Error("Investigator session unavailable");
+                }
+
+                return profileRequest("/api/incidents", "GET");
+            },
+            offerSessionRecovery
+        );
+    } catch {
+        lockWorkspace("Incident workspace initialization failed.");
+        return;
+    }
 
     authenticate();
 })();

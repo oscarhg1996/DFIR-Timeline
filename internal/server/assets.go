@@ -8,7 +8,7 @@ import (
 
 // Embed only explicitly approved frontend assets.
 //
-//go:embed web/index.html web/style.css web/app.js
+//go:embed web/index.html web/style.css web/app.js web/incidents.js
 var webAssets embed.FS
 
 // registerWebRoutes registers the public application
@@ -34,6 +34,14 @@ func registerWebRoutes(mux *http.ServeMux) {
 		"GET /assets/app.js",
 		embeddedAssetHandler(
 			"web/app.js",
+			"text/javascript; charset=utf-8",
+		),
+	)
+
+	mux.HandleFunc(
+		"GET /assets/incidents.js",
+		embeddedAssetHandler(
+			"web/incidents.js",
 			"text/javascript; charset=utf-8",
 		),
 	)

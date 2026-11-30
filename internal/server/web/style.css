@@ -315,3 +315,60 @@ h2 {
     border: 1px solid #166534;
     border-radius: 0.375rem;
 }
+
+/* Investigation catalog */
+
+#incident-catalog {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.catalog-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.catalog-heading h3 {
+    margin: 0;
+}
+
+.incident-list {
+    display: grid;
+    gap: 0.75rem;
+    list-style: none;
+    margin: 1rem 0;
+    padding: 0;
+}
+
+.incident-entry {
+    padding: 1rem;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    overflow-wrap: anywhere;
+}
+
+.incident-entry-title {
+    margin: 0 0 0.375rem;
+    font-weight: 600;
+    white-space: pre-wrap;
+}
+
+.incident-entry-details {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+    white-space: pre-wrap;
+}
+
+.incident-entry-warning {
+    border-left: 3px solid var(--warning);
+}
+
+.incident-entry-warning .incident-entry-title {
+    color: var(--warning);
+}

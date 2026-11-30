@@ -7,6 +7,7 @@
     <title>DFIR-Timeline</title>
 
     <link rel="stylesheet" href="/assets/style.css">
+    <script src="/assets/incidents.js" defer></script>
     <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -198,9 +199,50 @@
 
                 <h3 id="investigator-name"></h3>
 
-                <p class="muted">
-                    Your investigation workspace is ready.
-                </p>
+                <section id="incident-catalog" hidden
+         aria-labelledby="incident-catalog-title">
+
+    <div class="catalog-heading">
+        <h3 id="incident-catalog-title">Investigations</h3>
+
+        <button id="incident-refresh"
+                class="secondary-button"
+                type="button"
+                disabled>
+            Refresh
+        </button>
+    </div>
+
+    <p class="muted">
+        Browse investigations stored in your local workspace.
+    </p>
+
+    <div class="form-field">
+        <label for="incident-search">
+            Search investigations
+        </label>
+
+        <input id="incident-search"
+               type="search"
+               maxlength="250"
+               autocomplete="off"
+               disabled>
+    </div>
+
+    <p id="incident-catalog-status"
+       role="status"
+       class="muted"></p>
+
+    <p id="incident-catalog-error"
+       role="alert"
+       class="form-error"
+       hidden></p>
+
+    <ul id="incident-list"
+        class="incident-list"
+        aria-label="Available investigations">
+    </ul>
+</section>
             </section>
 
             <section id="investigator-settings"
