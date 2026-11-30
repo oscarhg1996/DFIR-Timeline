@@ -12,7 +12,7 @@ import (
 )
 
 func TestApplicationBanner(t *testing.T) {
-	expected := "DFIR-Timeline v0.3.0-dev"
+	expected := "DFIR-Timeline v0.4.0-dev"
 	actual := applicationBanner()
 
 	if actual != expected {

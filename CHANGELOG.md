@@ -10,13 +10,77 @@ the Keep a Changelog format.
 
 ### Planned
 
-- Incident metadata and schema.
-- Incident creation and loading.
-- Incident-specific directories.
-- Persistent incident storage.
-- Revision management.
-- Automatic saving and recovery.
-- Graphical incident management.
+- Evidence attachment management.
+- Local evidence copying and SHA-256 hashing.
+- Evidence references and integrity verification.
+
+## [0.4.0-dev] - Interactive Timeline Views
+
+### Added
+
+- Functional Input, Analyst and Presenter views.
+- Independent Quick Input browser window.
+- Cross-window event submission and synchronization.
+- Analyst event search and visibility filtering.
+- Persistent presentation marker colors.
+- Horizontal timeline with chronological event markers.
+- Fullscreen presentation.
+- Stable presentation navigation controls.
+- Investigator-selected display timezone.
+
+### Security
+
+- Random case-bound Quick Input communication capability.
+- Popup creation without an opener relationship.
+- Restrictive Quick Input Content Security Policy.
+- Duplicate submission protection.
+- Unconfirmed-save retry restrictions.
+- Quick Input session activity integration.
+- Background heartbeats excluded from session renewal.
+
+### Validation
+
+- Nine backend packages passing.
+- 334 frontend automated tests passing.
+- Go vet passing.
+- Go race detector passing for three core packages.
+- Windows executable compilation and startup successful.
+- Canonical default-color serialization round-trip passing.
+
+### Known Limitations
+
+- Native always-on-top functionality deferred.
+- Complete browser-level security validation pending.
+- Dedicated session activity integration tests pending.
+- Historical v0.3 fixture compatibility testing pending.
+- International ambiguous timestamp handling needs review.
+- Evidence attachment management not implemented.
+
+## [0.3.0-dev] - Timeline Persistence
+
+### Added
+
+- Manual timeline event management.
+- Source timestamp preservation.
+- Timezone normalization and chronological sorting.
+- Immediate event persistence.
+- Timeline revision and version-token validation.
+- Lightweight event audit logging.
+
+See docs/v0.3-milestone.md for milestone details.
+
+## [0.2.0-dev] - Investigation Management
+
+### Added
+
+- Persistent local investigations.
+- Investigation creation and metadata management.
+- Automatic metadata saving.
+- Revision history and recovery.
+- Graphical investigation management.
+
+See docs/v0.2-milestone.md for milestone details.
+
 
 ## [0.1.0] - Development Milestone
 
