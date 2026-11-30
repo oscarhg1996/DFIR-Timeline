@@ -113,6 +113,29 @@ func parseWallTime(input TimestampInput) (
 	return wall, precision, nil
 }
 
+func explicitUSOffset(zone string) (int, bool) {
+	switch zone {
+	case "EST":
+		return -5 * 3600, true
+	case "EDT":
+		return -4 * 3600, true
+	case "CST":
+		return -6 * 3600, true
+	case "CDT":
+		return -5 * 3600, true
+	case "MST":
+		return -7 * 3600, true
+	case "MDT":
+		return -6 * 3600, true
+	case "PST":
+		return -8 * 3600, true
+	case "PDT":
+		return -7 * 3600, true
+	default:
+		return 0, false
+	}
+}
+
 func NormalizeTimestamp(
 	input TimestampInput,
 ) (SourceTimestamp, error) {
@@ -132,7 +155,9 @@ func NormalizeTimestamp(
 
 	var location *time.Location
 
-	if offsetPattern.MatchString(zone) {
+	if offset, explicit := explicitUSOffset(zone); explicit {
+		location = time.FixedZone(zone, offset)
+	} else if offsetPattern.MatchString(zone) {
 		offset, err := parseOffset(zone)
 
 		if err != nil {

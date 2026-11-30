@@ -94,7 +94,7 @@ func writeTimelineError(
 	case errors.Is(err, timeline.ErrAmbiguousTimestamp):
 		status = http.StatusBadRequest
 		code = "ambiguous_timestamp"
-		message = "Specify the original UTC offset to resolve this timestamp."
+		message = "This local time occurs twice. Select the explicit standard or daylight timezone, such as EST or EDT, using the original evidence."
 
 	case errors.Is(err, timeline.ErrNonexistentTimestamp):
 		status = http.StatusBadRequest

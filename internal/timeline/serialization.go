@@ -75,6 +75,12 @@ func (e Event) Validate() error {
 		}
 	}
 
+	if offset, explicit := explicitUSOffset(input.Timezone); explicit {
+		if offset != e.Timestamp.OffsetSeconds {
+			return ErrInvalidOffset
+		}
+	}
+
 	if input.Timezone == "UTC" && e.Timestamp.OffsetSeconds != 0 {
 		return ErrInvalidOffset
 	}

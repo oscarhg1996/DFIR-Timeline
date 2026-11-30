@@ -580,3 +580,208 @@ test("Workspace reset ignores delayed audit response", async () => {
     assert.equal(h.ui("audit-status").textContent, "");
     assert.equal(h.ui("audit-panel").open, false);
 });
+
+test("Numeric event time entry inserts separators", async () => {
+    const h = harness();
+
+    await open(h);
+
+    const cases = [
+        ["0505", "05:05"],
+        ["051411", "05:14:11"],
+        ["051411123", "05:14:11.123"],
+        ["235959123456789", "23:59:59.123456789"],
+        ["05:14:11.123", "05:14:11.123"]
+    ];
+
+    for (const [input, expected] of cases) {
+        h.ui("time").value = input;
+
+        await h.ui("time").fire("input");
+
+        assert.equal(h.ui("time").value, expected);
+    }
+});
+
+test("Explicit EDT source notation is retained", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    h.ui("zone").value = "edt";
+
+    h.queue(400, { message: "Synthetic response" });
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(h.requests[1].payload.timezone, "EDT");
+});
+
+test("Automatic Eastern timezone maps to IANA location", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    h.ui("zone").value = "ET";
+
+    h.queue(400, { message: "Synthetic response" });
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(
+        h.requests[1].payload.timezone,
+        "America/New_York"
+    );
+});
+
+test("Analyst visibility control persists immediately", async () => {
+    const h = harness();
+    const original = eventRecord();
+
+    await open(h, snapshot([original], 1, HASH_A));
+
+    const checkbox =
+        h.ui("list").querySelectorAll("input")[0];
+
+    assert.equal(checkbox.checked, false);
+
+    h.queue(200, snapshot([
+        eventRecord({
+            revision: 2,
+            hidden_from_presentation: true
+        })
+    ], 2, HASH_B));
+
+    checkbox.checked = true;
+
+    await checkbox.fire("change");
+
+    const request = h.requests[1];
+
+    assert.equal(request.method, "PUT");
+    assert.equal(request.payload.event_revision, "1");
+    assert.equal(request.payload.expected_version, HASH_A);
+    assert.equal(request.payload.hidden_from_presentation, true);
+    assert.equal(request.payload.title, original.title);
+    assert.equal(request.payload.time, original.timestamp.time);
+    assert.equal(request.payload.timezone, original.timestamp.timezone);
+    assert.equal(request.payload.description, original.description);
+    assert.equal(request.payload.evidence_source, original.evidence_source);
+
+    assert.equal(
+        h.ui("list").querySelectorAll("input")[0].checked,
+        true
+    );
+});
+
+test("Rejected visibility change retains stored value", async () => {
+    const h = harness();
+
+    await open(h, snapshot([eventRecord()], 1, HASH_A));
+
+    const checkbox =
+        h.ui("list").querySelectorAll("input")[0];
+
+    h.queue(409, { code: "timeline_conflict" });
+
+    checkbox.checked = true;
+
+    await checkbox.fire("change");
+
+    assert.equal(checkbox.checked, false);
+    assert.equal(checkbox.disabled, true);
+    assert.equal(h.controller.blocksNavigation(), true);
+});
+
+test("Presenter excludes hidden events from its rendered content", async () => {
+    const h = harness();
+
+    const events = [
+        eventRecord({ title: "Visible event" }),
+        eventRecord({
+            event_id: "00000000-0000-4000-8000-000000000003",
+            title: "Hidden confidential event",
+            hidden_from_presentation: true
+        })
+    ];
+
+    const current = snapshot(events, 2, HASH_A);
+
+    await open(h, current);
+
+    h.queue(200, current);
+
+    await h.ui("view-presenter").fire("click");
+
+    assert.equal(h.ui("form").hidden, true);
+    assert.equal(h.ui("list").children.length, 0);
+    assert.equal(h.ui("present-title").textContent, "Visible event");
+    assert.equal(h.ui("present-count").textContent, "Event 1 of 1");
+
+    assert.equal(
+        allText(h.ui("present-track")).includes(
+            "Hidden confidential event"
+        ),
+        false
+    );
+});
+
+test("Unsaved input blocks working view switching", async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    await h.ui("view-presenter").fire("click");
+
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.ui("form").hidden, false);
+    assert.equal(h.ui("title").value, "Synthetic event");
+});
+
+test("Presenter navigation remains available after refresh", async () => {
+    const h = harness();
+
+    const events = [
+        eventRecord({ title: "First event" }),
+        eventRecord({
+            event_id: "00000000-0000-4000-8000-000000000003",
+            title: "Second event"
+        })
+    ];
+
+    const current = snapshot(events, 2, HASH_A);
+
+    await open(h, current);
+
+    h.queue(200, current);
+
+    await h.ui("view-presenter").fire("click");
+
+    assert.equal(h.ui("present-prev").disabled, true);
+    assert.equal(h.ui("present-next").disabled, false);
+
+    await h.ui("present-next").fire("click");
+
+    assert.equal(h.ui("present-title").textContent, "Second event");
+    assert.equal(h.ui("present-prev").disabled, false);
+    assert.equal(h.ui("present-next").disabled, true);
+});
+
+test("Selected display timezone preserves original source timestamp", async () => {
+    const h = harness();
+
+    await open(h, snapshot([eventRecord()], 1, HASH_A));
+
+    h.controller.setDisplayTimezone("America/New_York");
+
+    const text = allText(h.ui("list"));
+
+    assert.ok(text.includes("05:00:00"));
+    assert.ok(text.includes("GMT-05:00"));
+    assert.ok(text.includes("2026-11-30T10:00:00Z"));
+    assert.ok(text.includes("Original: 2026-11-30 10:00 UTC"));
+    assert.equal(h.requests.length, 1);
+});

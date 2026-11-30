@@ -4,7 +4,11 @@
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     const HASH = /^[0-9a-f]{64}$/;
 
-    function createTimeline(request, onUnauthorized) {
+    function createTimeline(
+        request,
+        onUnauthorized,
+        metadataBlocksNavigation = () => false
+    ) {
         const names = [
             "section", "form", "date", "time", "zone", "offset",
             "title", "description", "source", "hidden",
@@ -36,6 +40,287 @@
         let blocked = false;
         let reviewed = false;
         let dirty = false;
+
+        let view = "analyst";
+        let displayZone = "UTC";
+        let presentationIndex = 0;
+
+        const views = Object.fromEntries(
+            [
+                "input", "analyst", "presenter",
+                "refresh"
+            ].map(name => [
+                name,
+                document.getElementById("timeline-view-" + name)
+            ])
+        );
+
+        const presentation = {
+            section: document.getElementById("timeline-presentation"),
+            count: document.getElementById("timeline-present-count"),
+            time: document.getElementById("timeline-present-time"),
+            title: document.getElementById("timeline-present-title"),
+            description: document.getElementById("timeline-present-description"),
+            source: document.getElementById("timeline-present-source"),
+            track: document.getElementById("timeline-present-track"),
+            previous: document.getElementById("timeline-present-prev"),
+            next: document.getElementById("timeline-present-next")
+        };
+
+        const zoneLabel =
+            document.getElementById("timeline-display-zone");
+
+        const recordedHeading =
+            document.getElementById("timeline-recorded-heading");
+
+        function formatDisplayTime(utc) {
+            if (displayZone === "UTC") {
+                return utc;
+            }
+
+            try {
+                const formatter = new Intl.DateTimeFormat("en-GB", {
+                    timeZone: displayZone,
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    second: "2-digit",
+                    hourCycle: "h23",
+                    timeZoneName: "longOffset"
+                });
+
+                const parts = Object.fromEntries(
+                    formatter.formatToParts(new Date(utc))
+                        .map(part => [part.type, part.value])
+                );
+
+                const fraction =
+                    utc.match(/\.\d+(?=Z$)/)?.[0] || "";
+
+                return parts.year.padStart(4, "0") +
+                    "-" + parts.month +
+                    "-" + parts.day +
+                    " " + parts.hour +
+                    ":" + parts.minute +
+                    ":" + parts.second +
+                    fraction + " " +
+                    parts.timeZoneName +
+                    " [" + displayZone + "]";
+
+            } catch {
+                return utc + " (display timezone unavailable)";
+            }
+        }
+
+        function clearPresentation() {
+            presentationIndex = 0;
+
+            for (const element of [
+                presentation.count,
+                presentation.time,
+                presentation.title,
+                presentation.description,
+                presentation.source
+            ]) {
+                element.textContent = "";
+            }
+
+            presentation.track.replaceChildren();
+            presentation.previous.disabled = true;
+            presentation.next.disabled = true;
+        }
+
+        function visibleEvents() {
+            return baseline?.events.filter(
+                event => event.hidden_from_presentation === false
+            ) || [];
+        }
+
+        function renderPresentation() {
+            if (view !== "presenter") {
+                clearPresentation();
+                return;
+            }
+
+            const events = visibleEvents();
+
+            presentation.track.replaceChildren();
+
+            if (events.length === 0) {
+                clearPresentation();
+
+                presentation.title.textContent =
+                    baseline
+                        ? "No events available for presentation."
+                        : "Timeline unavailable.";
+
+                return;
+            }
+
+            presentationIndex = Math.max(
+                0,
+                Math.min(presentationIndex, events.length - 1)
+            );
+
+            const event = events[presentationIndex];
+
+            presentation.count.textContent =
+                "Event " + (presentationIndex + 1) +
+                " of " + events.length;
+
+            presentation.time.textContent =
+                formatDisplayTime(event.timestamp.utc);
+
+            presentation.title.textContent = event.title;
+            presentation.description.textContent = event.description;
+            presentation.source.textContent = event.evidence_source;
+
+            // Keep the navigation track bounded for large timelines.
+            const start = Math.max(0, presentationIndex - 3);
+            const end = Math.min(events.length, presentationIndex + 4);
+
+            for (let i = start; i < end; i++) {
+                const button = document.createElement("button");
+
+                button.type = "button";
+                button.classList.add("secondary-button");
+                button.textContent =
+                    (i + 1) + ". " + events[i].title;
+
+                button.setAttribute?.(
+                    "aria-current",
+                    String(i === presentationIndex)
+                );
+
+                button.addEventListener("click", () => {
+                    if (view !== "presenter" || pending) return;
+
+                    presentationIndex = i;
+                    renderPresentation();
+                });
+
+                presentation.track.append(button);
+            }
+
+            presentation.previous.disabled =
+                pending || presentationIndex === 0;
+
+            presentation.next.disabled =
+                pending || presentationIndex === events.length - 1;
+        }
+
+        function updateView() {
+            for (const name of ["input", "analyst", "presenter"]) {
+                views[name].setAttribute?.(
+                    "aria-pressed",
+                    String(view === name)
+                );
+            }
+
+            const presenter = view === "presenter";
+            const analyst = view === "analyst";
+
+            ui.form.hidden = presenter;
+            ui.mode.hidden = presenter;
+            ui.list.hidden = !analyst;
+            recordedHeading.hidden = !analyst;
+            audit.panel.hidden = !analyst;
+
+            presentation.section.hidden = !presenter;
+
+            zoneLabel.textContent =
+                "Display timezone: " + displayZone;
+
+            if (presenter) {
+                // Do not retain hidden analyst events in the
+                // rendered event list during a presentation.
+                ui.list.replaceChildren();
+            }
+
+            renderPresentation();
+        }
+
+        async function switchView(next) {
+            if (!["input", "analyst", "presenter"].includes(next) ||
+                !identifier ||
+                pending ||
+                dirty ||
+                blocked ||
+                metadataBlocksNavigation()) {
+
+                message("Resolve pending or unsaved changes before switching views.");
+                return;
+            }
+
+            if (next === view) return;
+
+            resetAudit();
+            clearPresentation();
+
+            view = next;
+
+            // Do not show an old snapshot while refreshing.
+            baseline = null;
+            ui.list.replaceChildren();
+
+            updateView();
+            controls();
+
+            return refresh();
+        }
+
+        function setDisplayTimezone(zone) {
+            displayZone =
+                typeof zone === "string" && zone
+                    ? zone
+                    : "UTC";
+
+            zoneLabel.textContent =
+                "Display timezone: " + displayZone;
+
+            if (baseline) {
+                render();
+            }
+        }
+
+        for (const name of ["input", "analyst", "presenter"]) {
+            views[name].addEventListener("click", () =>
+                switchView(name)
+            );
+        }
+
+        views.refresh.addEventListener("click", refresh);
+
+        function movePresentation(delta) {
+            if (view !== "presenter" || pending || !baseline) {
+                return;
+            }
+
+            presentationIndex += delta;
+            renderPresentation();
+        }
+
+        presentation.previous.addEventListener("click", () =>
+            movePresentation(-1)
+        );
+
+        presentation.next.addEventListener("click", () =>
+            movePresentation(1)
+        );
+
+        presentation.section.addEventListener("keydown", event => {
+            if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                movePresentation(-1);
+            }
+
+            if (event.key === "ArrowRight") {
+                event.preventDefault();
+                movePresentation(1);
+            }
+        });
 
         const audit = {
             panel: document.getElementById("timeline-audit-panel"),
@@ -306,10 +591,29 @@
                 field.disabled = !available;
             }
 
+            if (view === "presenter") {
+                const events = visibleEvents();
+
+                presentation.previous.disabled =
+                    pending || presentationIndex <= 0;
+
+                presentation.next.disabled =
+                    pending ||
+                    presentationIndex >= events.length - 1;
+            }
+
             ui.submit.disabled = !available;
             ui.cancel.disabled = pending ||
                 (blocked && !reviewed);
             ui.refresh.disabled = pending || identifier === null;
+
+            views.refresh.disabled = ui.refresh.disabled;
+
+            for (const name of ["input", "analyst", "presenter"]) {
+                views[name].disabled =
+                    identifier === null ||
+                    pending || dirty || blocked;
+            }
 
             ui.submit.textContent = selected
                 ? "Save Event Changes"
@@ -318,6 +622,10 @@
             ui.mode.textContent = selected
                 ? "Editing Event"
                 : "Add Timeline Event";
+
+            for (const checkbox of ui.list.querySelectorAll("input")) {
+                checkbox.disabled = !available || dirty;
+            }
 
             for (const button of ui.list.querySelectorAll("button")) {
                 button.disabled = !available || dirty;
@@ -350,9 +658,14 @@
             reviewed = false;
 
             clearForm(false);
+
+            view = "analyst";
+            displayZone = "UTC";
+            clearPresentation();
             resetAudit();
 
             ui.section.hidden = true;
+            updateView();
             ui.list.replaceChildren();
             message("");
             controls();
@@ -401,6 +714,70 @@
             return data;
         }
 
+        function sourceTimezone(value) {
+            const zone = value.trim();
+
+            const automatic = {
+                ET: "America/New_York",
+                CT: "America/Chicago",
+                MT: "America/Denver",
+                PT: "America/Los_Angeles"
+            };
+
+            const key = zone.toUpperCase();
+
+            if (Object.hasOwn(automatic, key)) {
+                return automatic[key];
+            }
+
+            if ([
+                "EST", "EDT",
+                "CST", "CDT",
+                "MST", "MDT",
+                "PST", "PDT"
+            ].includes(key)) {
+                return key;
+            }
+
+            return zone;
+        }
+
+        function formatTimeInput(value) {
+            // Preserve correctly formatted pasted timestamps.
+            if (/^\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(value)) {
+                return value;
+            }
+            if (/[^0-9:.]/.test(value)) {
+                return value;
+            }
+
+            const digits = value.replace(/\D/g, "");
+
+            if (digits.length > 15) {
+                return value;
+            }
+
+            let result = digits.slice(0, 2);
+
+            if (digits.length > 2) {
+                result += ":" + digits.slice(2, 4);
+            }
+
+            if (digits.length > 4) {
+                result += ":" + digits.slice(4, 6);
+            }
+
+            if (digits.length > 6) {
+                result += "." + digits.slice(6);
+            }
+
+            return result;
+        }
+
+        ui.time.addEventListener("input", () => {
+            ui.time.value = formatTimeInput(ui.time.value);
+        });
+
         function eventPath() {
             return "/api/incidents/" + identifier + "/events";
         }
@@ -446,6 +823,12 @@
                 return;
             }
 
+            if (view !== "analyst") {
+                renderPresentation();
+                controls();
+                return;
+            }
+
             for (const event of baseline.events) {
                 const item = document.createElement("li");
                 item.classList.add("incident-entry");
@@ -454,7 +837,11 @@
                 title.textContent = event.title;
 
                 const utc = document.createElement("p");
-                utc.textContent = "UTC: " + event.timestamp.utc;
+                utc.textContent = "Display: " +
+                    formatDisplayTime(event.timestamp.utc) +
+                    (displayZone === "UTC"
+                        ? ""
+                        : " | UTC: " + event.timestamp.utc);
 
                 const source = document.createElement("p");
                 source.textContent =
@@ -473,6 +860,32 @@
                         ? " | Hidden from presentation"
                         : "");
 
+                const visibilityLabel = document.createElement("label");
+                visibilityLabel.classList.add("checkbox-field");
+
+                const visibility = document.createElement("input");
+
+                visibility.type = "checkbox";
+                visibility.checked = event.hidden_from_presentation;
+
+                const visibilityText = document.createElement("span");
+                visibilityText.textContent = "Hide from presentation";
+
+                visibility.addEventListener("change", () => {
+                    const desired = visibility.checked;
+
+                    // Keep the acknowledged value visible until
+                    // the server confirms persistence.
+                    visibility.checked =
+                        event.hidden_from_presentation;
+
+                    return changeVisibility(event, desired);
+                });
+
+                visibilityLabel.append(
+                    visibility, visibilityText
+                );
+
                 const edit = document.createElement("button");
                 edit.type = "button";
                 edit.classList.add("secondary-button");
@@ -487,7 +900,7 @@
 
                 item.append(
                     title, utc, source, description,
-                    metadata, edit, remove
+                    metadata, visibilityLabel, edit, remove
                 );
 
                 ui.list.append(item);
@@ -515,6 +928,10 @@
             reviewed = false;
             controls();
             message("Loading timeline...");
+
+            if (view === "presenter") {
+                clearPresentation();
+            }
 
             try {
                 const response = await request(
@@ -553,6 +970,7 @@
             } catch {
                 if (current()) {
                     baseline = null;
+                    clearPresentation();
                     ui.list.replaceChildren();
                     message(
                         "Unable to load timeline. Storage may require recovery."
@@ -670,7 +1088,10 @@
                 ...versionFields(),
                 date: ui.date.value,
                 time: ui.time.value,
-                timezone: ui.zone.value.trim(),
+                timezone: selected &&
+                    ui.zone.value.trim() === selected.timestamp.timezone
+                    ? selected.timestamp.timezone
+                    : sourceTimezone(ui.zone.value),
                 utc_offset: ui.offset.value.trim(),
                 title: ui.title.value.trim(),
                 description: ui.description.value,
@@ -699,6 +1120,32 @@
             }
 
             return mutate(method, path, payload);
+        }
+
+        function changeVisibility(event, hidden) {
+            if (view !== "analyst" ||
+                pending || blocked || dirty ||
+                !baseline?.events.includes(event) ||
+                hidden === event.hidden_from_presentation) {
+                return;
+            }
+
+            return mutate(
+                "PUT",
+                eventPath() + "/" + event.event_id,
+                {
+                    ...versionFields(),
+                    event_revision: String(event.revision),
+                    date: event.timestamp.date,
+                    time: event.timestamp.time,
+                    timezone: event.timestamp.timezone,
+                    utc_offset: "",
+                    title: event.title,
+                    description: event.description,
+                    evidence_source: event.evidence_source,
+                    hidden_from_presentation: hidden
+                }
+            );
         }
 
         function deleteEvent(event) {
@@ -740,12 +1187,14 @@
             controls();
         }
 
-        function show(id) {
+        function show(id, zone = "UTC") {
             reset();
 
             if (!UUID.test(id)) return;
 
             identifier = id;
+            displayZone = zone;
+            updateView();
             ui.section.hidden = false;
             return refresh();
         }
@@ -766,6 +1215,7 @@
         return Object.freeze({
             show,
             reset,
+            setDisplayTimezone,
             blocksNavigation: () => pending || dirty || blocked
         });
     }

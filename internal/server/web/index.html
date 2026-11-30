@@ -228,7 +228,7 @@
            class="muted"></p>
 
         <section class="incident-detail-panel">
-            <h3>Investigation Details</h3>
+            <h3 id="investigation-details-heading">Investigation Details</h3>
 
             <button id="incident-edit-open"
                     class="secondary-button"
@@ -319,7 +319,26 @@
                               disabled></textarea>
                 </div>
 
-                <p id="incident-edit-save-status"
+                <div class="form-field">
+    <label for="incident-edit-timezone">
+        Investigation display timezone
+    </label>
+
+    <input id="incident-edit-timezone"
+           type="text"
+           list="timeline-zones"
+           maxlength="128"
+           autocomplete="off"
+           required
+           disabled>
+
+    <small class="muted">
+        Use UTC or an IANA timezone such as America/New_York.
+        This changes display formatting, not stored event times.
+    </small>
+</div>
+
+<p id="incident-edit-save-status"
                    role="status"
                    class="muted"></p>
 
@@ -439,7 +458,81 @@
 
     <h3>Timeline</h3>
 
-    <h4 id="timeline-mode">Add Timeline Event</h4>
+    <nav id="timeline-view-nav"
+     class="timeline-view-nav"
+     aria-label="Investigation working views">
+
+    <button id="timeline-view-input"
+            class="secondary-button"
+            type="button">Input</button>
+
+    <button id="timeline-view-analyst"
+            class="secondary-button"
+            type="button"
+            aria-pressed="true">Analyst</button>
+
+    <button id="timeline-view-presenter"
+            class="secondary-button"
+            type="button">Presenter</button>
+
+    <button id="timeline-view-refresh"
+            class="secondary-button"
+            type="button">Refresh</button>
+</nav>
+
+<div id="timeline-display-controls" class="form-field">
+    <label for="timeline-display-select">
+        Investigation display timezone
+    </label>
+
+    <select id="timeline-display-select">
+        <option value="UTC">UTC</option>
+        <option value="America/New_York">Eastern (ET)</option>
+        <option value="America/Chicago">Central (CT)</option>
+        <option value="America/Denver">Mountain (MT)</option>
+        <option value="America/Los_Angeles">Pacific (PT)</option>
+        <option value="Europe/London">London</option>
+        <option value="Europe/Paris">Central Europe</option>
+        <option value="Asia/Kolkata">India</option>
+        <option value="Asia/Tokyo">Japan</option>
+    </select>
+
+    <small class="muted">
+        Applies to Analyst and Presenter views.
+    </small>
+</div>
+
+<p id="timeline-display-zone" class="muted"></p>
+
+<section id="timeline-presentation"
+         class="timeline-presentation"
+         aria-label="Timeline presentation"
+         hidden>
+
+    <p id="timeline-present-count" class="muted"></p>
+
+    <article class="presentation-event">
+        <p id="timeline-present-time"></p>
+        <h2 id="timeline-present-title"></h2>
+        <p id="timeline-present-description"></p>
+        <p id="timeline-present-source" class="muted"></p>
+    </article>
+
+    <div id="timeline-present-track"
+         class="presentation-track"></div>
+
+    <div class="presentation-actions">
+        <button id="timeline-present-prev"
+                class="secondary-button"
+                type="button">Previous</button>
+
+        <button id="timeline-present-next"
+                class="secondary-button"
+                type="button">Next</button>
+    </div>
+</section>
+
+<h4 id="timeline-mode">Add Timeline Event</h4>
 
     <form id="timeline-form" method="post" autocomplete="off">
 
@@ -452,7 +545,7 @@
             <div class="form-field">
                 <label for="timeline-time">Event time *</label>
                 <input id="timeline-time" type="text"
-                       placeholder="HH:MM:SS.123"
+                       placeholder="HH:MM:SS.123" inputmode="numeric" autocomplete="off"
                        maxlength="18" required>
             </div>
         </div>
@@ -465,6 +558,18 @@
                    maxlength="128" required>
 
             <datalist id="timeline-zones">
+    <option value="ET" label="Eastern - Automatic DST">
+    <option value="EST" label="Eastern Standard">
+    <option value="EDT" label="Eastern Daylight">
+    <option value="CT" label="Central - Automatic DST">
+    <option value="CST" label="Central Standard">
+    <option value="CDT" label="Central Daylight">
+    <option value="MT" label="Mountain - Automatic DST">
+    <option value="MST" label="Mountain Standard">
+    <option value="MDT" label="Mountain Daylight">
+    <option value="PT" label="Pacific - Automatic DST">
+    <option value="PST" label="Pacific Standard">
+    <option value="PDT" label="Pacific Daylight">
                 <option value="UTC">
                 <option value="America/New_York">
                 <option value="America/Chicago">
@@ -503,17 +608,14 @@
             </div>
 
             <div class="form-field">
-                <label for="timeline-offset">
+                <label for="timeline-offset" hidden>
                     Explicit UTC offset (DST resolution)
                 </label>
 
                 <input id="timeline-offset" type="text"
-                       maxlength="6" placeholder="-04:00">
+                       maxlength="6" placeholder="-04:00" hidden>
 
-                <small class="muted">
-                    Normally leave blank. Supply an offset when
-                    a local timestamp is ambiguous.
-                </small>
+
             </div>
 
             <label class="checkbox-field">
@@ -563,7 +665,7 @@
         </button>
     </details>
 
-    <h3>Recorded Events</h3>
+    <h3 id="timeline-recorded-heading">Recorded Events</h3>
 
     <ul id="timeline-list"
         class="incident-list"

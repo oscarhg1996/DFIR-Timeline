@@ -626,3 +626,161 @@ h2 {
     outline: 2px solid #60a5fa;
     outline-offset: 2px;
 }
+
+
+/* v0.4 working views */
+
+.panel:has(#incident-workspace:not([hidden])) {
+    max-width: 1440px;
+    min-width: 0;
+}
+
+.timeline-view-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.timeline-view-nav button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: #1e40af;
+    color: #ffffff;
+}
+
+#timeline-form textarea {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    background: var(--background);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+}
+
+#timeline-form {
+    max-width: 760px;
+}
+
+#timeline-list .incident-entry {
+    border-left: 3px solid var(--accent);
+    padding: 0.875rem 1rem;
+}
+
+#timeline-list .incident-entry h4 {
+    margin: 0 0 0.25rem;
+}
+
+#timeline-list .incident-entry p {
+    margin: 0.25rem 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#timeline-list .incident-entry button {
+    margin: 0.5rem 0.5rem 0 0;
+}
+
+#timeline-audit-list p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.timeline-presentation {
+    padding: 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    text-align: center;
+    min-width: 0;
+}
+
+.presentation-event {
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 1.5rem;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+#timeline-present-time {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+#timeline-present-description {
+    white-space: pre-wrap;
+}
+
+.presentation-track {
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-start;
+    overflow-x: auto;
+    gap: 0.5rem;
+    padding: 1.25rem 0;
+}
+
+.presentation-track button {
+    flex: 0 0 160px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.presentation-track button[aria-current="true"] {
+    border-color: var(--accent);
+    background: #1e40af;
+}
+
+.presentation-actions {
+    display: flex;
+    justify-content: center;
+    gap: 1rem;
+}
+
+.panel:has(#timeline-view-input[aria-pressed="true"]) {
+    max-width: 560px;
+}
+
+.panel:has(#timeline-view-presenter[aria-pressed="true"])
+    .incident-detail-panel:not(#timeline-section),
+.panel:has(#timeline-view-input[aria-pressed="true"])
+    .incident-detail-panel:not(#timeline-section) {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .timeline-presentation,
+    .presentation-event {
+        padding: 0.75rem;
+    }
+}
+
+/* Analyst timezone selector */
+
+#timeline-display-controls {
+    max-width: 360px;
+}
+
+#timeline-display-select {
+    width: 100%;
+    padding: 0.65rem;
+    background: var(--background);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    font: inherit;
+}
+
+#timeline-display-select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+#timeline-list .checkbox-field {
+    margin: 0.75rem 0 0;
+}

@@ -185,6 +185,13 @@
             ui.disposition
         ];
 
+        const timezoneField =
+            document.getElementById("incident-edit-timezone");
+
+        if (timezoneField) {
+            textFields.push(timezoneField);
+        }
+
         const fields = [...textFields, ...selectFields];
 
         let baseline = null;
@@ -259,8 +266,9 @@
                 severity: ui.severity.value,
                 status: ui.incidentStatus.value,
                 disposition: ui.disposition.value,
-                display_timezone:
-                    baseline.record.settings.display_timezone
+                display_timezone: timezoneField
+                    ? timezoneField.value.trim()
+                    : baseline.record.settings.display_timezone
             };
         }
 
@@ -345,6 +353,11 @@
             ui.severity.value = metadata.severity;
             ui.incidentStatus.value = metadata.status;
             ui.disposition.value = metadata.disposition;
+
+            if (timezoneField) {
+                timezoneField.value =
+                    data.record.settings.display_timezone;
+            }
         }
 
         function reset() {
@@ -391,6 +404,47 @@
             );
 
             updateControls();
+        }
+
+        async function changeDisplayTimezone(zone) {
+            if (!baseline ||
+                !timezoneField ||
+                blocksNavigation() ||
+                typeof zone !== "string" ||
+                !zone ||
+                zone.length > 128) {
+                return false;
+            }
+
+            if (zone === baseline.record.settings.display_timezone) {
+                return true;
+            }
+
+            const wasEditing = editing;
+            const originalGeneration = generation;
+
+            if (!editing) {
+                open();
+            }
+
+            timezoneField.value = zone;
+
+            await inputChanged(true);
+
+            if (generation !== originalGeneration) {
+                return false;
+            }
+
+            const saved =
+                baseline !== null &&
+                baseline.record.settings.display_timezone === zone &&
+                !blocksNavigation();
+
+            if (saved && !wasEditing) {
+                done();
+            }
+
+            return saved;
         }
 
         function scheduleSave() {
@@ -961,7 +1015,8 @@
         return Object.freeze({
             load,
             reset,
-            blocksNavigation
+            blocksNavigation,
+            changeDisplayTimezone
         });
     }
 
@@ -1007,7 +1062,12 @@
 
         const timeline = typeof requestTimeline === "function" &&
             typeof window.createTimeline === "function"
-            ? window.createTimeline(requestTimeline, onUnauthorized)
+            ? window.createTimeline(
+                requestTimeline,
+                onUnauthorized,
+                () => editor.blocksNavigation(),
+                zone => editor.changeDisplayTimezone(zone)
+            )
             : null;
 
         const editor = createMetadataEditor(
@@ -1016,6 +1076,11 @@
             onUnauthorized,
             data => {
                 render(data);
+
+                timeline?.setDisplayTimezone(
+                    data.record.settings.display_timezone
+                );
+
                 ui.status.textContent =
                     data.maintenance?.skipped ||
                     data.maintenance?.warning
@@ -1181,7 +1246,10 @@
 
                 render(validated);
                 editor.load(validated);
-                void timeline?.show(identifier);
+                void timeline?.show(
+                    identifier,
+                    validated.record.settings.display_timezone
+                );
 
             } catch {
                 if (isCurrent()) {
