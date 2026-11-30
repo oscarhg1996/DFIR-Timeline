@@ -137,6 +137,11 @@
     }
 
     function openSettings() {
+        if (incidentCatalog?.hasUnresolvedEdits()) {
+            applicationStatus.textContent =
+                "Resolve unsaved investigation edits before opening settings.";
+            return;
+        }
         if (incidentCatalog?.isCreationPending()) {
             applicationStatus.textContent =
                 "Wait for investigation creation to finish.";
@@ -1376,6 +1381,20 @@
                 return profileRequest(
                     "/api/incidents/" + identifier,
                     "GET"
+                );
+            },
+            async (identifier, payload) => {
+                if (sessionToken === null ||
+                    currentInvestigator === null ||
+                    typeof identifier !== "string" ||
+                    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(identifier)) {
+                    throw new Error("Investigation update unavailable");
+                }
+
+                return profileRequest(
+                    "/api/incidents/" + identifier,
+                    "PUT",
+                    payload
                 );
             }
         );

@@ -137,10 +137,839 @@
         return data;
     }
 
+    function createMetadataEditor(
+        requestUpdate,
+        requestIncident,
+        onUnauthorized,
+        onSaved
+    ) {
+        const ids = {
+            open: "incident-edit-open",
+            section: "incident-editor",
+            title: "incident-edit-title",
+            caseNumber: "incident-edit-case",
+            description: "incident-edit-description",
+            severity: "incident-edit-severity",
+            incidentStatus: "incident-edit-status",
+            disposition: "incident-edit-disposition",
+            status: "incident-edit-save-status",
+            error: "incident-edit-error",
+            duplicate: "incident-edit-duplicate",
+            matches: "incident-edit-duplicate-matches",
+            confirm: "incident-edit-confirm",
+            retry: "incident-edit-retry",
+            reload: "incident-edit-reload",
+            done: "incident-edit-done",
+            discard: "incident-edit-discard"
+        };
+
+        const ui = Object.fromEntries(
+            Object.entries(ids).map(([key, id]) =>
+                [key, document.getElementById(id)]
+            )
+        );
+
+        if (Object.values(ui).some(element => !element)) {
+            throw new Error("Metadata editor unavailable");
+        }
+
+        const textFields = [
+            ui.title,
+            ui.caseNumber,
+            ui.description
+        ];
+
+        const selectFields = [
+            ui.severity,
+            ui.incidentStatus,
+            ui.disposition
+        ];
+
+        const fields = [...textFields, ...selectFields];
+
+        let baseline = null;
+        let editing = false;
+        let pending = false;
+        let blocked = "";
+        let approval = null;
+        let timer = null;
+        let generation = 0;
+        let latestRecord = null;
+        let maintenanceWarning = false;
+
+        function cancelTimer() {
+            if (timer !== null) {
+                window.clearTimeout(timer);
+                timer = null;
+            }
+        }
+
+        function setStatus(message, state) {
+            for (const name of [
+                "saved", "pending", "unsaved",
+                "warning", "failed"
+            ]) {
+                ui.status.classList.remove(name);
+            }
+
+            if (state) {
+                ui.status.classList.add(state);
+            }
+
+            ui.status.textContent = message;
+        }
+
+        function clearError() {
+            ui.error.textContent = "";
+            ui.error.hidden = true;
+        }
+
+        function showError(message) {
+            ui.error.textContent = message;
+            ui.error.hidden = false;
+        }
+
+        function clearApproval() {
+            approval = null;
+            ui.matches.replaceChildren();
+            ui.duplicate.hidden = true;
+            ui.confirm.disabled = true;
+        }
+
+        function recordInput(data) {
+            const metadata = data.record.metadata;
+
+            return {
+                title: metadata.title,
+                case_number: metadata.case_number,
+                description: metadata.description,
+                severity: metadata.severity,
+                status: metadata.status,
+                disposition: metadata.disposition,
+                display_timezone:
+                    data.record.settings.display_timezone
+            };
+        }
+
+        function readInput() {
+            return {
+                title: ui.title.value.trim(),
+                case_number: ui.caseNumber.value.trim(),
+                description: ui.description.value,
+                severity: ui.severity.value,
+                status: ui.incidentStatus.value,
+                disposition: ui.disposition.value,
+                display_timezone:
+                    baseline.record.settings.display_timezone
+            };
+        }
+
+        function validInput(input) {
+            return input.title.length > 0 &&
+                Array.from(input.title).length <= 250 &&
+                Array.from(input.case_number).length <= 100 &&
+                Array.from(input.description).length <= 20000 &&
+                Object.hasOwn(SEVERITIES, input.severity) &&
+                Object.hasOwn(STATUSES, input.status) &&
+                Object.hasOwn(
+                    DISPOSITIONS, input.disposition
+                );
+        }
+
+        function sameInput(first, second) {
+            return JSON.stringify(first) ===
+                JSON.stringify(second);
+        }
+
+        function dirty() {
+            return editing && baseline !== null &&
+                !sameInput(
+                    readInput(),
+                    recordInput(baseline)
+                );
+        }
+
+        function blocksNavigation() {
+            return pending ||
+                (editing && (
+                    dirty() ||
+                    blocked !== "" ||
+                    approval !== null
+                ));
+        }
+
+        function updateControls() {
+            ui.open.disabled =
+                baseline === null || editing;
+
+            ui.section.hidden = !editing;
+
+            for (const field of fields) {
+                field.disabled = !editing;
+            }
+
+            ui.done.disabled =
+                !editing || blocksNavigation();
+
+            ui.confirm.disabled =
+                !editing || pending ||
+                approval === null;
+
+            ui.retry.hidden =
+                !editing || blocked !== "retry";
+
+            ui.retry.disabled =
+                pending || ui.retry.hidden;
+
+            ui.reload.hidden =
+                !editing ||
+                !["conflict", "retry"].includes(blocked);
+
+            ui.reload.disabled =
+                pending || ui.reload.hidden;
+
+            ui.discard.hidden =
+                !editing ||
+                (!dirty() && blocked === "");
+
+            ui.discard.disabled =
+                pending || ui.discard.hidden;
+        }
+
+        function populate(data) {
+            const metadata = data.record.metadata;
+
+            ui.title.value = metadata.title;
+            ui.caseNumber.value = metadata.case_number;
+            ui.description.value = metadata.description;
+            ui.severity.value = metadata.severity;
+            ui.incidentStatus.value = metadata.status;
+            ui.disposition.value = metadata.disposition;
+        }
+
+        function reset() {
+            generation++;
+            cancelTimer();
+
+            baseline = null;
+            editing = false;
+            pending = false;
+            blocked = "";
+            latestRecord = null;
+            maintenanceWarning = false;
+
+            clearApproval();
+            clearError();
+            setStatus("", "");
+
+            for (const field of fields) {
+                field.value = "";
+            }
+
+            updateControls();
+        }
+
+        function load(data) {
+            reset();
+            baseline = data;
+            updateControls();
+        }
+
+        function open() {
+            if (!baseline || editing) {
+                return;
+            }
+
+            editing = true;
+            populate(baseline);
+
+            setStatus(
+                maintenanceWarning
+                    ? "Saved locally; recovery maintenance requires review."
+                    : "All changes saved locally.",
+                maintenanceWarning ? "warning" : "saved"
+            );
+
+            updateControls();
+        }
+
+        function scheduleSave() {
+            cancelTimer();
+
+            const scheduledGeneration = generation;
+
+            timer = window.setTimeout(() => {
+                timer = null;
+
+                if (generation === scheduledGeneration) {
+                    return save();
+                }
+            }, 750);
+        }
+
+        function showDuplicate(data, input) {
+            clearApproval();
+
+            if (
+                typeof data.conflict_fingerprint !== "string" ||
+                !/^[0-9a-f]{64}$/.test(
+                    data.conflict_fingerprint
+                ) ||
+                !Array.isArray(data.matches) ||
+                data.matches.length === 0 ||
+                data.matches.length > MAX_CATALOG_ENTRIES
+            ) {
+                throw new Error("Invalid duplicate warning");
+            }
+
+            const identifiers = new Set();
+
+            for (const match of data.matches) {
+                if (!match ||
+                    typeof match.incident_id !== "string" ||
+                    !UUID_PATTERN.test(match.incident_id) ||
+                    match.incident_id ===
+                        baseline.record.incident_id ||
+                    identifiers.has(match.incident_id) ||
+                    typeof match.title !== "string" ||
+                    typeof match.case_number !== "string" ||
+                    typeof match.title_matches !== "boolean" ||
+                    typeof match.case_number_matches !== "boolean" ||
+                    (!match.title_matches &&
+                     !match.case_number_matches)) {
+                    throw new Error("Invalid duplicate match");
+                }
+
+                identifiers.add(match.incident_id);
+            }
+
+            for (const match of data.matches) {
+                const item = document.createElement("li");
+
+                const reasons = [];
+
+                if (match.title_matches) {
+                    reasons.push("Matching title");
+                }
+
+                if (match.case_number_matches) {
+                    reasons.push("Matching case number");
+                }
+
+                item.textContent = [
+                    match.title,
+                    match.case_number || "No case number",
+                    match.incident_id,
+                    reasons.join(", ")
+                ].join(" | ");
+
+                ui.matches.append(item);
+            }
+
+            approval = {
+                fingerprint: data.conflict_fingerprint,
+                input: JSON.stringify(input),
+                version: baseline.version_token
+            };
+
+            blocked = "duplicate";
+            ui.duplicate.hidden = false;
+
+            setStatus(
+                "Duplicate update requires your approval.",
+                "warning"
+            );
+        }
+
+        function inputChanged(immediate = false) {
+            if (!editing || !baseline) {
+                return;
+            }
+
+            cancelTimer();
+            clearApproval();
+
+            if (blocked === "conflict" ||
+                blocked === "retry") {
+                updateControls();
+                return;
+            }
+
+            blocked = "";
+            clearError();
+
+            if (pending) {
+                setStatus(
+                    "Saving; newer changes are queued.",
+                    "pending"
+                );
+                updateControls();
+                return;
+            }
+
+            if (!validInput(readInput())) {
+                setStatus(
+                    "Unsaved changes: review invalid fields.",
+                    "warning"
+                );
+            } else if (!dirty()) {
+                setStatus(
+                    maintenanceWarning
+                        ? "Saved locally; recovery maintenance requires review."
+                        : "All changes saved locally.",
+                    maintenanceWarning ? "warning" : "saved"
+                );
+            } else {
+                setStatus("Unsaved changes.", "unsaved");
+
+                if (immediate) {
+                    return save();
+                }
+
+                scheduleSave();
+            }
+
+            updateControls();
+        }
+
+        async function save(confirmed = false) {
+            cancelTimer();
+
+            if (!editing || !baseline || pending) {
+                return;
+            }
+
+            if (blocked && !confirmed) {
+                return;
+            }
+
+            const input = readInput();
+
+            if (!validInput(input) || !dirty()) {
+                updateControls();
+                return;
+            }
+
+            const original = baseline;
+
+            const payload = {
+                ...input,
+                expected_revision: original.revision_exact,
+                expected_version: original.version_token
+            };
+
+            if (confirmed) {
+                if (!approval ||
+                    approval.input !== JSON.stringify(input) ||
+                    approval.version !== original.version_token) {
+                    clearApproval();
+                    blocked = "";
+                    inputChanged();
+                    return;
+                }
+
+                payload.confirm_duplicate = true;
+                payload.conflict_fingerprint =
+                    approval.fingerprint;
+            }
+
+            clearApproval();
+            clearError();
+
+            blocked = "";
+            latestRecord = null;
+            pending = true;
+
+            setStatus("Saving changes...", "pending");
+            updateControls();
+
+            const requestGeneration = generation;
+            const isCurrent = () =>
+                editing &&
+                generation === requestGeneration;
+
+            try {
+                const response = await requestUpdate(
+                    original.record.incident_id,
+                    payload
+                );
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (response.status === 200) {
+                    const data = await response.json();
+
+                    if (!isCurrent()) {
+                        return;
+                    }
+
+                    validateIncidentRecord(
+                        data, original.record.incident_id
+                    );
+
+                    if (
+                        BigInt(data.revision_exact) !==
+                            BigInt(original.revision_exact) + 1n ||
+                        data.version_token === original.version_token ||
+                        !sameInput(recordInput(data), input) ||
+                        data.record.created_at !==
+                            original.record.created_at ||
+                        data.record.metadata.investigator.first_name !==
+                            original.record.metadata.investigator.first_name ||
+                        data.record.metadata.investigator.last_name !==
+                            original.record.metadata.investigator.last_name
+                    ) {
+                        throw new Error(
+                            "Unexpected persisted update"
+                        );
+                    }
+
+                    baseline = data;
+                    maintenanceWarning =
+                        data.maintenance?.skipped === true ||
+                        Boolean(data.maintenance?.warning);
+
+                    onSaved(data);
+
+                    setStatus(
+                        maintenanceWarning
+                            ? "Saved locally; recovery maintenance requires review."
+                            : "All changes saved locally.",
+                        maintenanceWarning
+                            ? "warning"
+                            : "saved"
+                    );
+
+                } else if (response.status === 409) {
+                    const data = await response.json();
+
+                    if (!isCurrent()) {
+                        return;
+                    }
+
+                    if (data?.code === "duplicate_incident") {
+                        if (sameInput(readInput(), input)) {
+                            showDuplicate(data, input);
+                        } else {
+                            setStatus(
+                                "Newer edits require duplicate review.",
+                                "unsaved"
+                            );
+                        }
+
+                    } else if (
+                        data?.code === "duplicate_conflict_changed"
+                    ) {
+                        blocked = "retry";
+
+                        showError(
+                            "Duplicate conflicts changed. Retry to obtain a new review."
+                        );
+
+                        setStatus(
+                            "Update not saved.",
+                            "warning"
+                        );
+
+                    } else {
+                        blocked = "conflict";
+
+                        showError(
+                            "Investigation changed or is unavailable. Review the latest record before discarding your edits."
+                        );
+
+                        setStatus(
+                            "Update blocked by conflict.",
+                            "warning"
+                        );
+                    }
+
+                } else if (response.status === 400) {
+                    if (sameInput(readInput(), input)) {
+                        blocked = "validation";
+
+                        showError(
+                            "Update rejected. Review and correct your metadata."
+                        );
+
+                        setStatus(
+                            "Changes not saved.",
+                            "failed"
+                        );
+                    }
+
+                } else {
+                    blocked = "retry";
+
+                    showError(
+                        "Save could not be confirmed. Review the latest record or retry using the original version."
+                    );
+
+                    setStatus(
+                        "Save not confirmed.",
+                        "failed"
+                    );
+                }
+
+            } catch {
+                if (isCurrent()) {
+                    blocked = "retry";
+
+                    showError(
+                        "Save could not be confirmed. Your edits remain in the editor."
+                    );
+
+                    setStatus(
+                        "Save not confirmed.",
+                        "failed"
+                    );
+                }
+
+            } finally {
+                if (isCurrent()) {
+                    pending = false;
+                    updateControls();
+                }
+            }
+
+            if (
+                isCurrent() &&
+                !blocked &&
+                dirty() &&
+                validInput(readInput())
+            ) {
+                setStatus(
+                    "Newer changes are waiting to save.",
+                    "unsaved"
+                );
+
+                scheduleSave();
+
+            } else if (
+                isCurrent() &&
+                !blocked &&
+                dirty()
+            ) {
+                setStatus(
+                    "Unsaved changes: review invalid fields.",
+                    "warning"
+                );
+            }
+        }
+
+        async function reviewLatest() {
+            if (!editing || pending || !baseline ||
+                !["retry", "conflict"].includes(blocked)) {
+                return;
+            }
+
+            cancelTimer();
+            clearApproval();
+
+            pending = true;
+            latestRecord = null;
+            updateControls();
+
+            const requestGeneration = generation;
+            const original = baseline;
+
+            const isCurrent = () =>
+                editing &&
+                generation === requestGeneration;
+
+            try {
+                const response = await requestIncident(
+                    original.record.incident_id
+                );
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (response.status !== 200) {
+                    throw new Error("Latest record unavailable");
+                }
+
+                const data = await response.json();
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                validateIncidentRecord(
+                    data, original.record.incident_id
+                );
+
+                latestRecord = data;
+
+                if (sameInput(recordInput(data), readInput())) {
+                    baseline = data;
+                    blocked = "";
+                    maintenanceWarning = true;
+                    onSaved(data);
+                    clearError();
+
+                    setStatus(
+                        "Current edits match the stored record. Recovery maintenance was not independently confirmed.",
+                        "warning"
+                    );
+
+                } else if (
+                    data.revision_exact ===
+                        original.revision_exact &&
+                    data.version_token === original.version_token
+                ) {
+                    blocked = "retry";
+
+                    showError(
+                        "The original version remains current. You may retry your update."
+                    );
+
+                } else {
+                    blocked = "conflict";
+
+                    onSaved(data);
+
+                    showError(
+                        "The stored investigation has changed. The read-only details show the latest record. Your unsaved edits remain above. Copy anything you need before discarding them."
+                    );
+
+                    setStatus(
+                        "Conflict requires review.",
+                        "warning"
+                    );
+                }
+
+            } catch {
+                if (isCurrent()) {
+                    showError(
+                        "Unable to retrieve the latest record. Your edits are preserved."
+                    );
+                }
+
+            } finally {
+                if (isCurrent()) {
+                    pending = false;
+                    updateControls();
+                }
+            }
+        }
+
+        function done() {
+            if (!editing || blocksNavigation()) {
+                return;
+            }
+
+            cancelTimer();
+            editing = false;
+            clearApproval();
+            clearError();
+            setStatus("", "");
+
+            for (const field of fields) {
+                field.value = "";
+            }
+
+            updateControls();
+        }
+
+        function discard() {
+            if (!editing || pending || !baseline) {
+                return;
+            }
+
+            if (blocked === "retry" ||
+                blocked === "conflict") {
+                if (!latestRecord) {
+                    showError(
+                        "Review the latest stored record before discarding your edits."
+                    );
+                    return;
+                }
+
+                baseline = latestRecord;
+                onSaved(baseline);
+            }
+
+            cancelTimer();
+            clearApproval();
+            clearError();
+
+            blocked = "";
+            populate(baseline);
+            done();
+        }
+
+        ui.open.addEventListener("click", open);
+        ui.done.addEventListener("click", done);
+        ui.discard.addEventListener("click", discard);
+
+        ui.confirm.addEventListener("click", () =>
+            save(true)
+        );
+
+        ui.retry.addEventListener("click", () => {
+            if (!editing || pending || blocked !== "retry") {
+                return;
+            }
+
+            if (!dirty()) {
+                return reviewLatest();
+            }
+
+            if (!validInput(readInput())) {
+                showError(
+                    "Correct invalid fields before retrying. The previous save remains unconfirmed."
+                );
+
+                updateControls();
+                return;
+            }
+
+            blocked = "";
+            return inputChanged(true);
+        });
+
+        ui.reload.addEventListener("click", reviewLatest);
+
+        for (const field of textFields) {
+            field.addEventListener("input", () =>
+                inputChanged(false)
+            );
+        }
+
+        for (const field of selectFields) {
+            field.addEventListener("change", () =>
+                inputChanged(true)
+            );
+        }
+
+        reset();
+
+        return Object.freeze({
+            load,
+            reset,
+            blocksNavigation
+        });
+    }
+
     function createIncidentWorkspace(
         requestIncident,
         onUnauthorized,
-        onBack
+        onBack,
+        requestUpdate
     ) {
         const ids = {
             section: "incident-workspace",
@@ -175,6 +1004,20 @@
         let generation = 0;
         let active = false;
 
+        const editor = createMetadataEditor(
+            requestUpdate,
+            requestIncident,
+            onUnauthorized,
+            data => {
+                render(data);
+                ui.status.textContent =
+                    data.maintenance?.skipped ||
+                    data.maintenance?.warning
+                        ? "Investigation saved; recovery maintenance requires review."
+                        : "Current persisted investigation details.";
+            }
+        );
+
         const displayed = [
             ui.title,
             ui.summary,
@@ -193,6 +1036,7 @@
         function reset() {
             generation++;
             active = false;
+            editor.reset();
 
             ui.section.hidden = true;
             ui.content.hidden = true;
@@ -325,9 +1169,11 @@
                     return;
                 }
 
-                render(
-                    validateIncidentRecord(data, identifier)
-                );
+                const validated =
+                    validateIncidentRecord(data, identifier);
+
+                render(validated);
+                editor.load(validated);
 
             } catch {
                 if (isCurrent()) {
@@ -339,16 +1185,25 @@
         }
 
         ui.back.addEventListener("click", () => {
-            if (active) {
-                return onBack();
+            if (!active) {
+                return;
             }
+
+            if (editor.blocksNavigation()) {
+                ui.status.textContent =
+                    "Resolve unsaved changes before leaving this investigation.";
+                return;
+            }
+
+            return onBack();
         });
 
         reset();
 
         return Object.freeze({
             show,
-            reset
+            reset,
+            blocksNavigation: editor.blocksNavigation
         });
     }
 
@@ -809,7 +1664,7 @@
         });
     }
 
-    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident) {
+    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate) {
         const ui = {
             section: document.getElementById("incident-catalog"),
             refresh: document.getElementById("incident-refresh"),
@@ -837,7 +1692,8 @@
         const workspace = createIncidentWorkspace(
             requestIncident,
             onUnauthorized,
-            show
+            show,
+            requestUpdate
         );
 
         async function openIncident(entry) {
@@ -1064,7 +1920,8 @@
         return Object.freeze({
             show,
             reset,
-            isCreationPending: () => creation.isPending()
+            isCreationPending: () => creation.isPending(),
+            hasUnresolvedEdits: workspace.blocksNavigation
         });
     }
 

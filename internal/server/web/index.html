@@ -228,6 +228,163 @@
         <section class="incident-detail-panel">
             <h3>Investigation Details</h3>
 
+            <button id="incident-edit-open"
+                    class="secondary-button"
+                    type="button"
+                    disabled>
+                Edit Investigation
+            </button>
+
+            <section id="incident-editor"
+                     aria-labelledby="incident-editor-title"
+                     hidden>
+
+                <h4 id="incident-editor-title">
+                    Edit Investigation Metadata
+                </h4>
+
+                <div class="form-field">
+                    <label for="incident-edit-title">
+                        Investigation title
+                    </label>
+                    <input id="incident-edit-title"
+                           type="text"
+                           maxlength="250"
+                           autocomplete="off"
+                           required
+                           disabled>
+                </div>
+
+                <div class="form-field">
+                    <label for="incident-edit-case">
+                        Case number (optional)
+                    </label>
+                    <input id="incident-edit-case"
+                           type="text"
+                           maxlength="100"
+                           autocomplete="off"
+                           disabled>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label for="incident-edit-severity">
+                            Severity
+                        </label>
+                        <select id="incident-edit-severity" disabled>
+                            <option value="unassigned">Unassigned</option>
+                            <option value="informational">Informational</option>
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                            <option value="critical">Critical</option>
+                        </select>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="incident-edit-status">
+                            Status
+                        </label>
+                        <select id="incident-edit-status" disabled>
+                            <option value="open">Open</option>
+                            <option value="in_progress">In progress</option>
+                            <option value="on_hold">On hold</option>
+                            <option value="closed">Closed</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-field">
+                    <label for="incident-edit-disposition">
+                        Disposition
+                    </label>
+                    <select id="incident-edit-disposition" disabled>
+                        <option value="undetermined">Undetermined</option>
+                        <option value="true_positive">True positive</option>
+                        <option value="false_positive">False positive</option>
+                        <option value="benign_positive">Benign positive</option>
+                        <option value="inconclusive">Inconclusive</option>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="incident-edit-description">
+                        Description (optional)
+                    </label>
+                    <textarea id="incident-edit-description"
+                              maxlength="20000"
+                              rows="5"
+                              disabled></textarea>
+                </div>
+
+                <p id="incident-edit-save-status"
+                   role="status"
+                   class="muted"></p>
+
+                <p id="incident-edit-error"
+                   class="form-error"
+                   role="alert"
+                   hidden></p>
+
+                <div id="incident-edit-duplicate"
+                     class="duplicate-notice"
+                     hidden>
+
+                    <h4>Possible duplicate investigation</h4>
+
+                    <ul id="incident-edit-duplicate-matches"></ul>
+
+                    <button id="incident-edit-confirm"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Confirm Duplicate Update
+                    </button>
+                </div>
+
+                <div class="incident-form-actions">
+
+                    <button id="incident-edit-retry"
+                            class="secondary-button"
+                            type="button"
+                            hidden
+                            disabled>
+                        Retry Update
+                    </button>
+
+                    <button id="incident-edit-reload"
+                            class="secondary-button"
+                            type="button"
+                            hidden
+                            disabled>
+                        Review Latest Record
+                    </button>
+
+                    <button id="incident-edit-discard"
+                            class="secondary-button"
+                            type="button"
+                            hidden
+                            disabled>
+                        Discard Unsaved Edits
+                    </button>
+
+                    <button id="incident-edit-discard"
+                            class="secondary-button"
+                            type="button"
+                            hidden
+                            disabled>
+                        Discard Unsaved Edits
+                    </button>
+
+                    <button id="incident-edit-done"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Done Editing
+                    </button>
+                </div>
+            </section>
+
             <dl class="incident-metadata">
 
                 <div>
