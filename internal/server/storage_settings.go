@@ -97,6 +97,7 @@ func newStorageSettings(
 	)
 
 	return &storageSettings{
+		restart:          newRestartCoordinator(),
 		selection:        controller,
 		load:             configStore.Load,
 		save:             configStore.Save,

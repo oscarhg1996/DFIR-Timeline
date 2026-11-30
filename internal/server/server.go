@@ -103,6 +103,26 @@ func newWorkspaceSessionServer(
 		)
 	}
 
+	if len(settings) == 1 &&
+		settings[0] != nil &&
+		settings[0].restart != nil {
+		coordinator := settings[0].restart
+
+		registerRestartRoutes(
+			mux,
+			manager,
+			store,
+			settings[0],
+			coordinator,
+			"http://"+expectedHost,
+		)
+
+		return newHTTPServer(
+			expectedHost,
+			coordinator.guard(mux),
+		)
+	}
+
 	return newHTTPServer(expectedHost, mux)
 }
 

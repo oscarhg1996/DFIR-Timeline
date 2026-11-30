@@ -17,7 +17,7 @@ import (
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
 )
 
-const version = "0.1.0-dev"
+const version = "0.2.0-dev"
 
 func applicationBanner() string {
 	return fmt.Sprintf("DFIR-Timeline v%s", version)
@@ -41,6 +41,12 @@ func run() error {
 	)
 	defer stop()
 
+	return runLifecycle(ctx, runApplicationCycle)
+}
+
+// runApplicationCycle initializes and closes the resources
+// associated with one application lifecycle.
+func runApplicationCycle(ctx context.Context) (result error) {
 	directory, err := profile.DefaultDirectory()
 	if err != nil {
 		return fmt.Errorf("initialize profile directory: %w", err)
@@ -60,7 +66,14 @@ func run() error {
 		)
 		incidentStore = nil
 	} else {
-		defer incidentStore.Close()
+		defer func() {
+			if err := incidentStore.Close(); err != nil {
+				result = errors.Join(
+					result,
+					fmt.Errorf("close incident storage: %w", err),
+				)
+			}
+		}()
 	}
 
 	return runApplicationWithWorkspace(
@@ -208,6 +221,35 @@ func runApplicationWithWorkspace(
 		}
 
 		return nil
+
+	case <-app.RestartRequested():
+		fmt.Println("Restarting application...")
+
+		shutdownCtx, cancel := context.WithTimeout(
+			context.Background(),
+			15*time.Second,
+		)
+
+		defer cancel()
+
+		if err := app.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("restart shutdown: %w", err)
+		}
+
+		select {
+		case err := <-serverErrors:
+			if !errors.Is(err, http.ErrServerClosed) {
+				return fmt.Errorf("restart server: %w", err)
+			}
+
+		case <-shutdownCtx.Done():
+			return fmt.Errorf(
+				"restart termination: %w",
+				shutdownCtx.Err(),
+			)
+		}
+
+		return errRestartRequested
 
 	case <-ctx.Done():
 		fmt.Println("Shutting down application...")

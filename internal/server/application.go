@@ -200,3 +200,13 @@ func (s *ApplicationServer) shutdownStorageAndSessions() {
 		s.storage.selection.shutdown()
 	}
 }
+
+// RestartRequested signals an accepted application restart.
+// A nil channel disables restart for legacy servers.
+func (s *ApplicationServer) RestartRequested() <-chan struct{} {
+	if s.storage == nil || s.storage.restart == nil {
+		return nil
+	}
+
+	return s.storage.restart.requestedSignal()
+}

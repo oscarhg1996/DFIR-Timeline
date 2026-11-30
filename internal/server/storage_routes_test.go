@@ -16,12 +16,13 @@ const storageTestHost = "127.0.0.1:49152"
 const storageTestOrigin = "http://" + storageTestHost
 
 type storageHTTPFixture struct {
-	handler     http.Handler
-	manager     *sessionManager
-	settings    *storageSettings
-	configStore *storageconfig.Store
-	token       string
-	directory   string
+	profileStore *profile.Store
+	handler      http.Handler
+	manager      *sessionManager
+	settings     *storageSettings
+	configStore  *storageconfig.Store
+	token        string
+	directory    string
 }
 
 func newStorageHTTPFixture(
@@ -116,6 +117,7 @@ func newStorageHTTPFixture(
 	})
 
 	return &storageHTTPFixture{
+		profileStore: profileStore,
 		handler: newHTTPServer(
 			storageTestHost, mux,
 		).Handler,

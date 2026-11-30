@@ -620,3 +620,164 @@ test("Storage unavailable status is displayed correctly", async () => {
 
     assert.equal(f.el("restart-required").hidden, false);
 });
+
+async function approveRestart(f) {
+    const checkbox = f.el("restart-approve");
+    checkbox.checked = true;
+    await checkbox.dispatch("change");
+}
+
+test("Restart hidden without pending configuration", async () => {
+    const f = fixture();
+    await openSettings(f);
+
+    assert.equal(f.el("restart-controls").hidden, true);
+    assert.equal(f.el("restart-button").disabled, true);
+});
+
+test("Restart requires explicit approval", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+
+    assert.equal(f.el("restart-controls").hidden, false);
+    assert.equal(f.el("restart-button").disabled, true);
+
+    const before = f.requests.length;
+    await f.click("restart-button");
+
+    assert.equal(f.requests.length, before);
+
+    await approveRestart(f);
+
+    assert.equal(f.el("restart-button").disabled, false);
+});
+
+test("Restart submits only explicit confirmation", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    f.queue(202, { status: "restarting" });
+    await f.click("restart-button");
+
+    assert.deepEqual(f.requests.at(-1), {
+        url: "/api/application/restart",
+        method: "POST",
+        data: { confirm: true }
+    });
+
+    assert.equal(f.controller.isPending(), true);
+    assert.equal(f.el("restart-button").disabled, true);
+    assert.match(f.el("message").textContent, /restarting/i);
+});
+
+test("Restart conflict requires renewed approval", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    f.queue(409, {});
+    await f.click("restart-button");
+
+    assert.equal(f.controller.isPending(), false);
+    assert.equal(f.el("restart-approve").checked, false);
+    assert.equal(f.el("restart-button").disabled, true);
+});
+
+test("Restart network failure prevents retry", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    f.fail();
+    await f.click("restart-button");
+
+    const before = f.requests.length;
+    await f.click("restart-button");
+
+    assert.equal(f.requests.length, before);
+    assert.equal(f.el("restart-button").disabled, true);
+    assert.match(f.el("message").textContent, /uncertain/i);
+});
+
+test("Restart rejects malformed acknowledgement", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    f.queue(202, { status: "unexpected" });
+    await f.click("restart-button");
+
+    assert.match(f.el("message").textContent, /uncertain/i);
+    assert.equal(f.el("restart-button").disabled, true);
+});
+
+test("Restart unauthorized response clears interface", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    f.queue(401, {});
+    await f.click("restart-button");
+
+    assert.equal(f.unauthorizedCount(), 1);
+    assert.equal(f.el("restart-controls").hidden, true);
+    assert.equal(f.el("restart-approve").checked, false);
+});
+
+test("Restart prevents overlapping submissions", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    const complete = f.deferResponse();
+    const pending = f.click("restart-button");
+
+    const before = f.requests.length;
+    await f.click("restart-button");
+
+    assert.equal(f.requests.length, before);
+
+    complete(202, { status: "restarting" });
+    await pending;
+});
+
+test("Restart approval cleared when storage status changes", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    f.queue(200, customStatus());
+    await f.click("refresh");
+
+    assert.equal(f.el("restart-approve").checked, false);
+    assert.equal(f.el("restart-button").disabled, true);
+});
+
+test("Restart approval cleared by new storage selection", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    await f.click("default");
+
+    assert.equal(f.el("restart-approve").checked, false);
+    assert.equal(f.el("restart-button").disabled, true);
+});
+
+test("Restart ignores delayed acknowledgement after reset", async () => {
+    const f = fixture();
+    await openSettings(f, customStatus());
+    await approveRestart(f);
+
+    const complete = f.deferResponse();
+    const pending = f.click("restart-button");
+
+    f.controller.reset();
+
+    complete(202, { status: "restarting" });
+    await pending;
+
+    assert.equal(f.el("restart-controls").hidden, true);
+    assert.equal(f.el("message").textContent, "");
+});

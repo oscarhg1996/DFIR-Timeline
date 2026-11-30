@@ -12,6 +12,7 @@ import (
 const maxStorageRequestSize = 4096
 
 type storageSettings struct {
+	restart   *restartCoordinator
 	selection *storageSelectionController
 
 	load     func() (storageconfig.Config, error)

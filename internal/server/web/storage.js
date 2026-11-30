@@ -18,6 +18,9 @@ window.createStorageSettings = function (
         confirm: document.getElementById("storage-confirm"),
         discard: document.getElementById("storage-discard"),
         restart: document.getElementById("storage-restart-required"),
+        restartControls: document.getElementById("storage-restart-controls"),
+        restartApprove: document.getElementById("storage-restart-approve"),
+        restartButton: document.getElementById("storage-restart-button"),
         message: document.getElementById("storage-message")
     };
 
@@ -28,6 +31,7 @@ window.createStorageSettings = function (
     let status = null;
     let selection = null;
     let polling = null;
+    let restarting = false;
 
     function current(version) {
         return visible && generation === version;
@@ -54,6 +58,23 @@ window.createStorageSettings = function (
             !ui.approve.checked;
 
         ui.discard.disabled = pending;
+
+        const restartAvailable =
+            visible &&
+            status !== null &&
+            (status.restart_required || uncertain);
+
+        ui.restartControls.hidden = !restartAvailable;
+
+        ui.restartApprove.disabled =
+            pending || restarting || selection !== null;
+
+        ui.restartButton.disabled =
+            !restartAvailable ||
+            pending ||
+            restarting ||
+            selection !== null ||
+            !ui.restartApprove.checked;
     }
 
     function clearSelection() {
@@ -112,6 +133,7 @@ window.createStorageSettings = function (
             throw new Error("Invalid storage status");
         }
 
+        ui.restartApprove.checked = false;
         status = value;
 
         ui.active.value =
@@ -323,6 +345,7 @@ window.createStorageSettings = function (
         pending = true;
         controls();
 
+        ui.restartApprove.checked = false;
         message("Opening Windows folder selection...");
 
         try {
@@ -399,6 +422,7 @@ window.createStorageSettings = function (
         ui.confirmation.hidden = false;
         ui.approve.checked = false;
 
+        ui.restartApprove.checked = false;
         message("Review and confirm the default storage location.");
         controls();
     }
@@ -417,6 +441,7 @@ window.createStorageSettings = function (
         pending = true;
         controls();
 
+        ui.restartApprove.checked = false;
         message("Saving storage configuration...");
 
         try {
@@ -497,7 +522,86 @@ window.createStorageSettings = function (
         }
     }
 
+    async function restartApplication() {
+        if (
+            !visible ||
+            pending ||
+            restarting ||
+            status === null ||
+            (!status.restart_required && !uncertain) ||
+            selection !== null ||
+            !ui.restartApprove.checked
+        ) {
+            return;
+        }
+
+        const version = generation;
+
+        pending = true;
+        restarting = true;
+        controls();
+
+        message("Requesting application restart...");
+
+        try {
+            const response = await request(
+                "/api/application/restart",
+                "POST",
+                { confirm: true }
+            );
+
+            if (!current(version)) {
+                return;
+            }
+
+            if (response.status === 401) {
+                onUnauthorized();
+                return;
+            }
+
+            if (response.status === 409) {
+                restarting = false;
+                pending = false;
+                ui.restartApprove.checked = false;
+
+                message(
+                    "Another operation is active. Wait a moment and confirm restart again."
+                );
+
+                controls();
+                return;
+            }
+
+            if (response.status !== 202) {
+                throw new Error("Restart outcome uncertain");
+            }
+
+            const value = await response.json();
+
+            if (!current(version)) {
+                return;
+            }
+
+            if (!value || value.status !== "restarting") {
+                throw new Error("Unexpected restart response");
+            }
+
+            message(
+                "Application restarting. A new browser tab will open. Close this tab when the new workspace is available."
+            );
+
+        } catch {
+            if (current(version)) {
+                message(
+                    "Restart outcome uncertain. Check for a new application tab. Do not submit another restart request."
+                );
+            }
+        }
+    }
+
     function reset() {
+        restarting = false;
+        ui.restartApprove.checked = false;
         if (pending && selection !== null) {
             uncertain = true;
         }
@@ -532,6 +636,9 @@ window.createStorageSettings = function (
     ui.confirm.addEventListener("click", confirm);
 
     ui.approve.addEventListener("change", controls);
+
+    ui.restartApprove.addEventListener("change", controls);
+    ui.restartButton.addEventListener("click", restartApplication);
 
     ui.discard.addEventListener("click", () => {
         if (!pending) {
