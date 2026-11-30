@@ -20,6 +20,9 @@ func validUTC(value time.Time) bool {
 }
 
 func (e Event) Validate() error {
+	if err := ValidateAttachments(e.Attachments); err != nil {
+		return err
+	}
 	if !ValidPresentationColor(e.PresentationColor) {
 		return ErrInvalidEventText
 	}
@@ -158,7 +161,7 @@ func (d Document) Validate() error {
 			if !exists ||
 				entry.Before == nil ||
 				entry.After == nil ||
-				*entry.Before != current ||
+				!entry.Before.Equal(current) ||
 				current.Revision == ^uint64(0) ||
 				entry.After.Revision != current.Revision+1 ||
 				entry.After.CreatedBy != current.CreatedBy ||
@@ -172,7 +175,7 @@ func (d Document) Validate() error {
 			if !exists ||
 				entry.Before == nil ||
 				entry.After != nil ||
-				*entry.Before != current {
+				!entry.Before.Equal(current) {
 				return ErrInvalidDocument
 			}
 
@@ -198,7 +201,7 @@ func (d Document) Validate() error {
 
 		expected, exists := active[event.ID]
 
-		if !exists || event != expected {
+		if !exists || !event.Equal(expected) {
 			return ErrInvalidDocument
 		}
 

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -39,6 +40,7 @@ func ValidPresentationColor(value string) bool {
 }
 
 type EventInput struct {
+	Attachments            []Attachment   `json:"attachments,omitempty"`
 	PresentationColor      *string        `json:"presentation_color,omitempty"`
 	Timestamp              TimestampInput `json:"timestamp"`
 	Title                  string         `json:"title"`
@@ -48,6 +50,7 @@ type EventInput struct {
 }
 
 type Event struct {
+	Attachments            []Attachment         `json:"attachments,omitempty"`
 	PresentationColor      string               `json:"presentation_color,omitempty"`
 	ID                     string               `json:"event_id"`
 	Revision               uint64               `json:"revision"`
@@ -143,6 +146,10 @@ func newEvent(
 		return Event{}, ErrInvalidEventText
 	}
 
+	if err := ValidateAttachments(input.Attachments); err != nil {
+		return Event{}, err
+	}
+
 	color := ""
 
 	if input.PresentationColor != nil {
@@ -176,6 +183,7 @@ func newEvent(
 	}
 
 	return Event{
+		Attachments:            cloneAttachments(input.Attachments),
 		ID:                     id,
 		Revision:               1,
 		Timestamp:              timestamp,
@@ -205,4 +213,25 @@ func SortEvents(events []Event) {
 
 		return a.Timestamp.UTC.Before(b.Timestamp.UTC)
 	})
+}
+
+func (e Event) Equal(other Event) bool {
+	return e.ID == other.ID &&
+		e.Revision == other.Revision &&
+		e.Timestamp == other.Timestamp &&
+		e.Title == other.Title &&
+		e.Description == other.Description &&
+		e.EvidenceSource == other.EvidenceSource &&
+		e.HiddenFromPresentation == other.HiddenFromPresentation &&
+		e.PresentationColor == other.PresentationColor &&
+		e.CreatedBy == other.CreatedBy &&
+		e.UpdatedBy == other.UpdatedBy &&
+		e.CreatedAt == other.CreatedAt &&
+		e.UpdatedAt == other.UpdatedAt &&
+		slices.Equal(e.Attachments, other.Attachments)
+}
+
+func (e Event) clone() Event {
+	e.Attachments = cloneAttachments(e.Attachments)
+	return e
 }

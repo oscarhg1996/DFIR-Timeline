@@ -291,9 +291,23 @@ func (s *Store) mutateTimeline(
 	identifier string,
 	expectedRevision uint64,
 	expectedVersion string,
-	mutate func(timeline.Document) (
-		timeline.Document, error,
-	),
+	mutate func(timeline.Document) (timeline.Document, error),
+) (VersionedTimeline, error) {
+	return s.mutateTimelineWithRoot(
+		identifier,
+		expectedRevision,
+		expectedVersion,
+		func(_ *os.Root, current timeline.Document) (timeline.Document, error) {
+			return mutate(current)
+		},
+	)
+}
+
+func (s *Store) mutateTimelineWithRoot(
+	identifier string,
+	expectedRevision uint64,
+	expectedVersion string,
+	mutate func(*os.Root, timeline.Document) (timeline.Document, error),
 ) (VersionedTimeline, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -326,7 +340,7 @@ func (s *Store) mutateTimeline(
 		return VersionedTimeline{}, timeline.ErrTimelineConflict
 	}
 
-	next, err := mutate(current)
+	next, err := mutate(root, current)
 
 	if err != nil {
 		return VersionedTimeline{}, err
@@ -354,6 +368,10 @@ func (s *Store) AddEventByID(
 	input timeline.EventInput,
 	investigator profile.Investigator,
 ) (VersionedTimeline, error) {
+	if input.Attachments != nil {
+		return VersionedTimeline{}, timeline.ErrInvalidAttachment
+	}
+
 	return s.mutateTimeline(
 		identifier,
 		expectedRevision,
@@ -380,6 +398,10 @@ func (s *Store) EditEventByID(
 	input timeline.EventInput,
 	investigator profile.Investigator,
 ) (VersionedTimeline, error) {
+	if input.Attachments != nil {
+		return VersionedTimeline{}, timeline.ErrInvalidAttachment
+	}
+
 	return s.mutateTimeline(
 		identifier,
 		expectedRevision,

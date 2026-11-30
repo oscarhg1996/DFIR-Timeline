@@ -3,6 +3,7 @@ package timeline
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
@@ -71,19 +72,21 @@ func (d Document) clone() Document {
 	result := d
 
 	result.Events = make([]Event, len(d.Events))
-	copy(result.Events, d.Events)
+	for i, event := range d.Events {
+		result.Events[i] = event.clone()
+	}
 
 	result.Audit = make([]AuditEntry, len(d.Audit))
 	copy(result.Audit, d.Audit)
 
 	for i := range result.Audit {
 		if result.Audit[i].Before != nil {
-			before := *result.Audit[i].Before
+			before := result.Audit[i].Before.clone()
 			result.Audit[i].Before = &before
 		}
 
 		if result.Audit[i].After != nil {
-			after := *result.Audit[i].After
+			after := result.Audit[i].After.clone()
 			result.Audit[i].After = &after
 		}
 	}
@@ -184,7 +187,7 @@ func (d Document) Add(
 	}
 
 	next := d.clone()
-	next.Events = append(next.Events, event)
+	next.Events = append(next.Events, event.clone())
 
 	return next.appendAudit(
 		AuditCreated,
@@ -216,7 +219,7 @@ func (d Document) Edit(
 		return Document{}, ErrEventNotFound
 	}
 
-	before := d.Events[index]
+	before := d.Events[index].clone()
 
 	if before.Revision != expectedEventRevision {
 		return Document{}, ErrEventConflict
@@ -260,6 +263,11 @@ func (d Document) Edit(
 		after.PresentationColor = before.PresentationColor
 	}
 
+	// Ordinary edits preserve existing attachments.
+	if input.Attachments == nil {
+		after.Attachments = cloneAttachments(before.Attachments)
+	}
+
 	after.ID = before.ID
 	after.CreatedAt = before.CreatedAt
 	after.CreatedBy = before.CreatedBy
@@ -269,14 +277,15 @@ func (d Document) Edit(
 		after.EvidenceSource == before.EvidenceSource &&
 		after.HiddenFromPresentation == before.HiddenFromPresentation &&
 		after.PresentationColor == before.PresentationColor &&
-		after.Timestamp == before.Timestamp {
+		after.Timestamp == before.Timestamp &&
+		slices.Equal(after.Attachments, before.Attachments) {
 		return d.clone(), nil
 	}
 
 	after.Revision = before.Revision + 1
 
 	next := d.clone()
-	next.Events[index] = after
+	next.Events[index] = after.clone()
 
 	return next.appendAudit(
 		AuditUpdated,
@@ -312,7 +321,7 @@ func (d Document) Delete(
 		return Document{}, ErrEventNotFound
 	}
 
-	before := d.Events[index]
+	before := d.Events[index].clone()
 
 	if before.Revision != expectedEventRevision {
 		return Document{}, ErrEventConflict
