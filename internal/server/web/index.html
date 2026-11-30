@@ -205,6 +205,13 @@
     <div class="catalog-heading">
         <h3 id="incident-catalog-title">Investigations</h3>
 
+        <button id="incident-new"
+                class="primary-button"
+                type="button"
+                disabled>
+            New Investigation
+        </button>
+
         <button id="incident-refresh"
                 class="secondary-button"
                 type="button"
@@ -228,6 +235,125 @@
                autocomplete="off"
                disabled>
     </div>
+
+    <section id="incident-create-section"
+             aria-labelledby="incident-create-title"
+             hidden>
+
+        <h3 id="incident-create-title">New Investigation</h3>
+
+        <p class="muted">
+            Create an investigation in your local workspace.
+        </p>
+
+        <form id="incident-create-form"
+              method="post"
+              autocomplete="off">
+
+            <div class="form-field">
+                <label for="incident-title">
+                    Investigation title
+                </label>
+
+                <input id="incident-title"
+                       type="text"
+                       maxlength="250"
+                       required>
+            </div>
+
+            <div class="form-field">
+                <label for="incident-case-number">
+                    Case number (optional)
+                </label>
+
+                <input id="incident-case-number"
+                       type="text"
+                       maxlength="100">
+            </div>
+
+            <div class="form-field">
+                <label for="incident-description">
+                    Description (optional)
+                </label>
+
+                <textarea id="incident-description"
+                          maxlength="20000"
+                          rows="5"></textarea>
+            </div>
+
+            <div class="form-grid">
+
+                <div class="form-field">
+                    <label for="incident-severity">
+                        Severity
+                    </label>
+
+                    <select id="incident-severity">
+                        <option value="unassigned">Unassigned</option>
+                        <option value="informational">Informational</option>
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="critical">Critical</option>
+                    </select>
+                </div>
+
+
+
+            </div>
+
+            <p class="privacy-note">
+                Investigations are stored locally.
+                No cloud service is used.
+            </p>
+
+            <p id="incident-create-error"
+               class="form-error"
+               role="alert"
+               hidden></p>
+
+            <div id="incident-create-duplicate"
+                 class="duplicate-notice"
+                 hidden>
+
+                <h4>Possible duplicate investigation</h4>
+
+                <p id="incident-duplicate-message"></p>
+
+                <ul id="incident-duplicate-matches"></ul>
+
+                <p id="incident-duplicate-suggestion"></p>
+
+                <button id="incident-confirm-duplicate"
+                        class="secondary-button"
+                        type="button"
+                        disabled>
+                    Create Separate Investigation
+                </button>
+            </div>
+
+            <div class="incident-form-actions">
+                <button id="incident-create-cancel"
+                        class="secondary-button"
+                        type="button">
+                    Cancel
+                </button>
+
+                <button id="incident-create-submit"
+                        class="primary-button"
+                        type="submit"
+                        disabled>
+                    Create Investigation
+                </button>
+            </div>
+
+        </form>
+    </section>
+
+    <p id="incident-create-success"
+       class="form-success"
+       role="status"
+       hidden></p>
 
     <p id="incident-catalog-status"
        role="status"

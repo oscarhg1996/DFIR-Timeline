@@ -155,7 +155,23 @@ async function runFrontend(options = {}) {
             "incident-search",
             "incident-catalog-status",
             "incident-catalog-error",
-            "incident-list"
+            "incident-list",
+            "incident-new",
+            "incident-create-section",
+            "incident-create-form",
+            "incident-title",
+            "incident-case-number",
+            "incident-description",
+            "incident-severity",
+            "incident-create-error",
+            "incident-create-success",
+            "incident-create-duplicate",
+            "incident-duplicate-message",
+            "incident-duplicate-matches",
+            "incident-duplicate-suggestion",
+            "incident-confirm-duplicate",
+            "incident-create-cancel",
+            "incident-create-submit"
         ].map(id => [id, createElement()])
     );
 
@@ -372,6 +388,7 @@ async function runFrontend(options = {}) {
     };
 
     const context = vm.createContext({
+        TextEncoder,
         document,
         window,
         localStorage,
@@ -388,6 +405,7 @@ async function runFrontend(options = {}) {
         async fetch(url, requestOptions) {
             if (
                 url === "/api/incidents" &&
+                requestOptions.method === "GET" &&
                 !options.testCatalogWorkflow
             ) {
                 assert.equal(requestOptions.method, "GET");
@@ -3928,4 +3946,557 @@ test("Catalog does not load before authentication", async () => {
         ),
         false
     );
+});
+
+async function runCreationFrontend() {
+    const result = await runCatalogFrontend([]);
+    const ui = result.profileElements;
+
+    await ui["incident-new"].dispatch("click");
+
+    return result;
+}
+
+async function populateCreationForm(result, title = "Synthetic Investigation") {
+    const ui = result.profileElements;
+
+    ui["incident-title"].value = title;
+    ui["incident-case-number"].value = "TEST-001";
+    ui["incident-description"].value = "Synthetic DFIR test";
+    ui["incident-severity"].value = "high";
+
+    await ui["incident-title"].dispatch("input");
+}
+
+function creationRequests(result) {
+    return result.requests.filter(request =>
+        request.url === "/api/incidents" &&
+        request.options.method === "POST"
+    );
+}
+
+function syntheticCreatedResponse() {
+    return createResponse(201, {
+        record: {
+            incident_id:
+                "00000000-0000-4000-8000-000000000001",
+            revision: 1,
+            metadata: {
+                title: "Synthetic Investigation"
+            }
+        },
+        revision_exact: "1",
+        version_token: "a".repeat(64)
+    });
+}
+
+function syntheticDuplicateResponse(fingerprint = "b".repeat(64)) {
+    return createResponse(409, {
+        code: "duplicate_incident",
+        conflict_fingerprint: fingerprint,
+        suggested_title: "Synthetic Investigation - 2026-11-29",
+        matches: [
+            {
+                incident_id:
+                    "00000000-0000-4000-8000-000000000002",
+                title: "Synthetic Investigation",
+                case_number: "TEST-001",
+                title_matches: true,
+                case_number_matches: true
+            }
+        ]
+    });
+}
+
+test("Creation opens with safe defaults", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-create-section"].hidden, false);
+    assert.equal(ui["incident-title"].value, "");
+    assert.equal(ui["incident-severity"].value, "unassigned");
+    assert.equal(ui["incident-create-submit"].disabled, true);
+    assert.equal(ui["incident-create-duplicate"].hidden, true);
+    assert.equal(creationRequests(result).length, 0);
+});
+
+test("Creation rejects an empty title", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    assert.equal(creationRequests(result).length, 0);
+    assert.equal(ui["incident-create-error"].hidden, false);
+});
+
+test("Creation submits authenticated metadata", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(syntheticCreatedResponse());
+    result.queueResponse(createResponse(200, {
+        incidents: [syntheticCatalogEntry({
+            title: "Synthetic Investigation",
+            revision_exact: "1"
+        })]
+    }));
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    const requests = creationRequests(result);
+
+    assert.equal(requests.length, 1);
+
+    const options = requests[0].options;
+
+    assert.equal(
+        options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(
+        options.headers["Content-Type"],
+        "application/json"
+    );
+
+    assert.equal(options.mode, "same-origin");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.referrerPolicy, "no-referrer");
+
+    assert.deepEqual(JSON.parse(options.body), {
+        title: "Synthetic Investigation",
+        case_number: "TEST-001",
+        description: "Synthetic DFIR test",
+        severity: "high",
+        display_timezone: "UTC"
+    });
+
+    assert.equal(ui["incident-create-section"].hidden, true);
+    assert.equal(ui["incident-create-success"].hidden, false);
+    assert.equal(ui["incident-list"].children.length, 1);
+    assert.equal(ui["incident-title"].value, "");
+});
+
+test("Creation displays duplicate warning without retrying", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(syntheticDuplicateResponse());
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    assert.equal(creationRequests(result).length, 1);
+    assert.equal(ui["incident-create-duplicate"].hidden, false);
+    assert.equal(ui["incident-duplicate-matches"].children.length, 1);
+    assert.equal(ui["incident-confirm-duplicate"].disabled, false);
+    assert.equal(ui["incident-create-submit"].disabled, true);
+
+    assert.match(
+        ui["incident-duplicate-suggestion"].textContent,
+        /Suggested title/
+    );
+});
+
+test("Creation requires explicit fingerprint confirmation", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(syntheticDuplicateResponse());
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    result.queueResponse(syntheticCreatedResponse());
+    result.queueResponse(createResponse(200, {
+        incidents: []
+    }));
+
+    await ui["incident-confirm-duplicate"].dispatch("click");
+
+    const requests = creationRequests(result);
+
+    assert.equal(requests.length, 2);
+
+    const approved = JSON.parse(requests[1].options.body);
+
+    assert.equal(approved.confirm_duplicate, true);
+    assert.equal(
+        approved.conflict_fingerprint,
+        "b".repeat(64)
+    );
+
+    assert.equal(ui["incident-create-success"].hidden, false);
+});
+
+test("Creation invalidates duplicate approval after editing", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(syntheticDuplicateResponse());
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    ui["incident-title"].value = "Different Investigation";
+
+    await ui["incident-title"].dispatch("input");
+
+    assert.equal(ui["incident-create-duplicate"].hidden, true);
+    assert.equal(ui["incident-confirm-duplicate"].disabled, true);
+    assert.equal(ui["incident-create-submit"].disabled, false);
+
+    await ui["incident-confirm-duplicate"].dispatch("click");
+
+    assert.equal(creationRequests(result).length, 1);
+});
+
+test("Creation requires renewed approval when conflicts change", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(syntheticDuplicateResponse());
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    result.queueResponse(
+        syntheticDuplicateResponse("c".repeat(64))
+    );
+
+    await ui["incident-confirm-duplicate"].dispatch("click");
+
+    assert.equal(creationRequests(result).length, 2);
+    assert.equal(ui["incident-create-duplicate"].hidden, false);
+
+    result.queueResponse(syntheticCreatedResponse());
+    result.queueResponse(createResponse(200, {
+        incidents: []
+    }));
+
+    await ui["incident-confirm-duplicate"].dispatch("click");
+
+    const requests = creationRequests(result);
+
+    assert.equal(requests.length, 3);
+
+    assert.equal(
+        JSON.parse(requests[2].options.body).conflict_fingerprint,
+        "c".repeat(64)
+    );
+});
+
+test("Creation retains metadata after validation failure", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(createResponse(400, {
+        code: "invalid_incident"
+    }));
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    assert.equal(ui["incident-create-section"].hidden, false);
+    assert.equal(ui["incident-title"].value, "Synthetic Investigation");
+    assert.equal(ui["incident-create-error"].hidden, false);
+    assert.equal(ui["incident-create-submit"].disabled, false);
+});
+
+test("Creation blocks automatic retry after uncertain outcome", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(new Error("Simulated network failure"));
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    assert.equal(ui["incident-create-error"].hidden, false);
+    assert.equal(ui["incident-create-submit"].disabled, true);
+    assert.equal(ui["incident-title"].value, "Synthetic Investigation");
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    assert.equal(creationRequests(result).length, 1);
+});
+
+test("Creation prevents overlapping submissions", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    let resolveCreation;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveCreation = resolve;
+    }));
+
+    const pending = ui["incident-create-form"].dispatch("submit");
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    assert.equal(creationRequests(result).length, 1);
+    assert.equal(ui["incident-create-submit"].disabled, true);
+    assert.equal(ui["incident-create-cancel"].disabled, true);
+
+    resolveCreation(createResponse(400, {
+        code: "invalid_incident"
+    }));
+
+    await pending;
+});
+
+test("Creation clears unfinished metadata on session expiration", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(ui["incident-create-section"].hidden, true);
+    assert.equal(ui["incident-title"].value, "");
+    assert.equal(ui["incident-description"].value, "");
+    assert.equal(ui["incident-case-number"].value, "");
+    assert.equal(ui["incident-create-duplicate"].hidden, true);
+});
+
+test("Creation ignores delayed success after session expiration", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    let resolveCreation;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveCreation = resolve;
+    }));
+
+    const pending = ui["incident-create-form"].dispatch("submit");
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    resolveCreation(syntheticCreatedResponse());
+
+    await pending;
+
+    assert.equal(ui["incident-create-success"].hidden, true);
+    assert.equal(ui["incident-create-section"].hidden, true);
+    assert.equal(ui["incident-title"].value, "");
+    assert.equal(ui["incident-list"].children.length, 0);
+});
+
+test("Creation cancellation clears form data", async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    await ui["incident-create-cancel"].dispatch("click");
+
+    assert.equal(ui["incident-create-section"].hidden, true);
+    assert.equal(ui["incident-title"].value, "");
+    assert.equal(ui["incident-description"].value, "");
+    assert.equal(ui["incident-case-number"].value, "");
+    assert.equal(creationRequests(result).length, 0);
+});
+
+test("Creation remains unavailable without authentication", async () => {
+    const result = await runFrontend();
+    const ui = result.profileElements;
+
+    await ui["incident-new"].dispatch("click");
+
+    assert.equal(ui["incident-new"].disabled, true);
+    assert.equal(ui["incident-create-section"].hidden, true);
+    assert.equal(creationRequests(result).length, 0);
+});
+
+test("Creation requires catalog refresh after uncertain cancellation",
+async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(new Error("Network failure"));
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    let resolveRefresh;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveRefresh = resolve;
+    }));
+
+    const cancellation =
+        ui["incident-create-cancel"].dispatch("click");
+
+    assert.equal(ui["incident-new"].disabled, true);
+
+    await ui["incident-new"].dispatch("click");
+
+    assert.equal(
+        ui["incident-create-section"].hidden,
+        true
+    );
+
+    resolveRefresh(createResponse(200, {
+        incidents: []
+    }));
+
+    await cancellation;
+
+    assert.equal(ui["incident-new"].disabled, false);
+    assert.equal(creationRequests(result).length, 1);
+});
+
+test("Creation remains unavailable after failed reconciliation",
+async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    result.queueResponse(new Error("Network failure"));
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    result.queueResponse(createResponse(503, {}));
+
+    await ui["incident-create-cancel"].dispatch("click");
+
+    assert.equal(ui["incident-new"].disabled, true);
+    assert.equal(ui["incident-catalog-error"].hidden, false);
+
+    await ui["incident-new"].dispatch("click");
+
+    assert.equal(
+        ui["incident-create-section"].hidden,
+        true
+    );
+
+    result.queueResponse(createResponse(200, {
+        incidents: []
+    }));
+
+    await ui["incident-refresh"].dispatch("click");
+
+    assert.equal(ui["incident-new"].disabled, false);
+    assert.equal(creationRequests(result).length, 1);
+});
+
+test("Creation prevents settings navigation during submission",
+async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    let resolveCreation;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveCreation = resolve;
+    }));
+
+    const pending =
+        ui["incident-create-form"].dispatch("submit");
+
+    await result.openSettings();
+
+    assert.equal(ui["investigator-settings"].hidden, true);
+    assert.equal(ui["incident-create-section"].hidden, false);
+    assert.equal(creationRequests(result).length, 1);
+
+    resolveCreation(createResponse(400, {
+        code: "invalid_incident"
+    }));
+
+    await pending;
+
+    await result.openSettings();
+
+    assert.equal(ui["investigator-settings"].hidden, false);
+});
+
+test("Creation prevents catalog refresh during submission",
+async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    let resolveCreation;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveCreation = resolve;
+    }));
+
+    const pending =
+        ui["incident-create-form"].dispatch("submit");
+
+    const before = result.requests.length;
+
+    await ui["incident-refresh"].dispatch("click");
+
+    assert.equal(result.requests.length, before);
+
+    resolveCreation(createResponse(400, {
+        code: "invalid_incident"
+    }));
+
+    await pending;
+});
+
+test("Creation cannot submit while catalog refresh is pending",
+async () => {
+    const result = await runCreationFrontend();
+    const ui = result.profileElements;
+
+    await populateCreationForm(result);
+
+    let resolveRefresh;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveRefresh = resolve;
+    }));
+
+    const pending =
+        ui["incident-refresh"].dispatch("click");
+
+    assert.equal(ui["incident-create-submit"].disabled, true);
+
+    await ui["incident-create-form"].dispatch("submit");
+
+    assert.equal(creationRequests(result).length, 0);
+
+    resolveRefresh(createResponse(200, {
+        incidents: []
+    }));
+
+    await pending;
+
+    assert.equal(ui["incident-create-submit"].disabled, false);
 });

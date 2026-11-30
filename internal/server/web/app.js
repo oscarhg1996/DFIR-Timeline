@@ -137,6 +137,11 @@
     }
 
     function openSettings() {
+        if (incidentCatalog?.isCreationPending()) {
+            applicationStatus.textContent =
+                "Wait for investigation creation to finish.";
+            return;
+        }
         if (
             sessionToken === null ||
             currentInvestigator === null ||
@@ -1347,7 +1352,19 @@
 
                 return profileRequest("/api/incidents", "GET");
             },
-            offerSessionRecovery
+            offerSessionRecovery,
+            async payload => {
+                if (sessionToken === null ||
+                    currentInvestigator === null) {
+                    throw new Error("Investigator session unavailable");
+                }
+
+                return profileRequest(
+                    "/api/incidents",
+                    "POST",
+                    payload
+                );
+            }
         );
     } catch {
         lockWorkspace("Incident workspace initialization failed.");
