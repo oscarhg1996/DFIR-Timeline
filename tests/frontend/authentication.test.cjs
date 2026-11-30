@@ -214,7 +214,12 @@ async function runFrontend(options = {}) {
             "incident-recovery-error",
             "incident-recovery-content",
             "incident-recovery-current",
-            "incident-recovery-list"
+            "incident-recovery-list",
+            "incident-restore-panel",
+            "incident-restore-selection",
+            "incident-restore-approval",
+            "incident-restore-cancel",
+            "incident-restore-submit"
         ].map(id => [id, createElement()])
     );
 
@@ -6413,4 +6418,659 @@ test("Interface HTML contains directly referenced controller elements",
             );
         }
     }
+});
+
+function restorationRequests(result) {
+    return result.requests.filter(request =>
+        request.url ===
+            "/api/incidents/" + workspaceTestID + "/restore"
+    );
+}
+
+function restorationSelectButton(result) {
+    const item =
+        result.profileElements["incident-recovery-list"]
+            .children[0];
+
+    const button = item.children.find(child =>
+        child.textContent === "Select for Restoration"
+    );
+
+    assert.ok(button, "Restoration selection unavailable");
+
+    return button;
+}
+
+async function runRestorationFrontend() {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(result);
+
+    return result;
+}
+
+async function approveRestoration(result) {
+    await restorationSelectButton(result).dispatch("click");
+
+    const ui = result.profileElements;
+
+    ui["incident-restore-approval"].checked = true;
+
+    await ui["incident-restore-approval"].dispatch("change");
+}
+
+function syntheticRestorationSuccess() {
+    const data = syntheticWorkspaceRecord();
+
+    data.record.revision = 9007199254740994;
+    data.revision_exact = "9007199254740994";
+    data.version_token = "d".repeat(64);
+
+    data.record.metadata.title = "Earlier Investigation";
+    data.record.metadata.case_number = "";
+
+    data.record.updated_at = "2026-11-30T02:00:00Z";
+
+    data.source_revision_exact = "9007199254740992";
+    data.original_preserved = true;
+
+    data.maintenance = {
+        removed: 0,
+        retained: 3,
+        skipped: false
+    };
+
+    return createResponse(200, data);
+}
+
+test("Interface HTML contains required restoration elements",
+() => {
+    const html = fs.readFileSync(
+        path.join(
+            __dirname,
+            "../../internal/server/web/index.html"
+        ),
+        "utf8"
+    );
+
+    const ids = Array.from(
+        html.matchAll(/\bid\s*=\s*["']([^"']+)["']/g),
+        match => match[1]
+    );
+
+    for (const id of [
+        "incident-restore-panel",
+        "incident-restore-title",
+        "incident-restore-selection",
+        "incident-restore-approval",
+        "incident-restore-cancel",
+        "incident-restore-submit"
+    ]) {
+        assert.equal(
+            ids.filter(value => value === id).length,
+            1,
+            "Missing or duplicate restoration element: " + id
+        );
+    }
+});
+
+test("Restoration requires explicit approval",
+async () => {
+    const result = await runRestorationFrontend();
+    const ui = result.profileElements;
+
+    await restorationSelectButton(result).dispatch("click");
+
+    assert.equal(ui["incident-restore-panel"].hidden, false);
+    assert.equal(ui["incident-restore-submit"].disabled, true);
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 0);
+});
+
+test("Restoration submits authenticated hash-bound request",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    result.queueResponse(syntheticRestorationSuccess());
+
+    await result.profileElements[
+        "incident-restore-submit"
+    ].dispatch("click");
+
+    const requests = restorationRequests(result);
+
+    assert.equal(requests.length, 1);
+
+    const request = requests[0];
+
+    assert.equal(request.options.method, "POST");
+
+    assert.equal(
+        request.options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(request.options.mode, "same-origin");
+    assert.equal(request.options.credentials, "omit");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.options.redirect, "error");
+
+    assert.deepEqual(
+        JSON.parse(request.options.body),
+        {
+            confirm_restore: true,
+            kind: "snapshot",
+            filename: "revision-9007199254740992.json",
+            sha256: "b".repeat(64),
+            current_sha256: "a".repeat(64),
+            current_problem: ""
+        }
+    );
+});
+
+test("Restoration success displays new authoritative revision",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    result.queueResponse(syntheticRestorationSuccess());
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.match(
+        ui["incident-recovery-status"].textContent,
+        /9007199254740994/
+    );
+
+    assert.match(
+        ui["incident-recovery-status"].textContent,
+        /Original record preserved/
+    );
+
+    assert.equal(ui["incident-restore-panel"].hidden, true);
+    assert.equal(ui["incident-recovery-content"].hidden, true);
+    assert.equal(ui["incident-recovery-refresh"].disabled, false);
+});
+
+test("Restoration excludes invalid recovery candidates",
+async () => {
+    const result = await runRestorationFrontend();
+
+    const invalid =
+        result.profileElements["incident-recovery-list"]
+            .children[1];
+
+    assert.equal(
+        invalid.children.some(child =>
+            child.textContent === "Select for Restoration"
+        ),
+        false
+    );
+});
+
+test("Restoration excludes unsafe current record states",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const data = syntheticRecoveryInspection();
+
+    data.current = {
+        filename: "incident.json",
+        kind: "current",
+        valid: false,
+        problem: "not_regular_file"
+    };
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, data)
+    );
+
+    const item =
+        result.profileElements["incident-recovery-list"]
+            .children[0];
+
+    assert.equal(
+        item.children.some(child =>
+            child.textContent === "Select for Restoration"
+        ),
+        false
+    );
+});
+
+test("Restoration cancellation clears approval",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-cancel"].dispatch("click");
+
+    assert.equal(ui["incident-restore-panel"].hidden, true);
+    assert.equal(ui["incident-restore-approval"].checked, false);
+    assert.equal(ui["incident-restore-submit"].disabled, true);
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 0);
+});
+
+test("Restoration refresh invalidates previous approval",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    result.queueResponse(createResponse(
+        200, syntheticRecoveryInspection()
+    ));
+
+    const ui = result.profileElements;
+
+    await ui["incident-recovery-refresh"].dispatch("click");
+
+    assert.equal(ui["incident-restore-approval"].checked, false);
+    assert.equal(ui["incident-restore-panel"].hidden, true);
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 0);
+});
+
+test("Restoration conflict requires renewed inspection",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    result.queueResponse(createResponse(409, {
+        code: "recovery_current_changed"
+    }));
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 1);
+    assert.equal(ui["incident-recovery-content"].hidden, true);
+    assert.equal(ui["incident-restore-panel"].hidden, true);
+
+    assert.match(
+        ui["incident-recovery-error"].textContent,
+        /Inspect recovery files again/
+    );
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 1);
+});
+
+test("Restoration uncertainty prevents automatic retry",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    result.queueResponse(
+        new Error("Lost restoration response")
+    );
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 1);
+    assert.equal(ui["incident-recovery-content"].hidden, true);
+
+    assert.match(
+        ui["incident-recovery-error"].textContent,
+        /outcome is unconfirmed/
+    );
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 1);
+    assert.deepEqual(result.pendingTimers(), [30000]);
+});
+
+test("Restoration prevents overlapping requests and navigation",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    let resolveRestore;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveRestore = resolve;
+    }));
+
+    const ui = result.profileElements;
+
+    const request =
+        ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(ui["incident-recovery-back"].disabled, true);
+    assert.equal(ui["incident-recovery-refresh"].disabled, true);
+
+    await ui["incident-restore-submit"].dispatch("click");
+    await ui["incident-recovery-back"].dispatch("click");
+    await ui["incident-recovery-refresh"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 1);
+    assert.equal(recoveryRequests(result).length, 1);
+    assert.equal(ui["incident-recovery"].hidden, false);
+
+    resolveRestore(syntheticRestorationSuccess());
+
+    await request;
+
+    assert.equal(ui["incident-recovery-back"].disabled, false);
+});
+
+test("Restoration ignores delayed response after session expiration",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    let resolveRestore;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveRestore = resolve;
+    }));
+
+    const ui = result.profileElements;
+
+    const request =
+        ui["incident-restore-submit"].dispatch("click");
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    resolveRestore(syntheticRestorationSuccess());
+
+    await request;
+
+    assertLocked(result);
+
+    assert.equal(ui["incident-recovery"].hidden, true);
+    assert.equal(ui["incident-restore-panel"].hidden, true);
+    assert.equal(ui["incident-restore-selection"].textContent, "");
+    assert.equal(ui["incident-restore-approval"].checked, false);
+    assert.equal(ui["incident-recovery-list"].children.length, 0);
+});
+
+test("Restoration supports missing current record",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const inspection = syntheticRecoveryInspection();
+
+    inspection.current = {
+        filename: "incident.json",
+        kind: "current",
+        valid: false,
+        problem: "file_missing"
+    };
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, inspection)
+    );
+
+    await approveRestoration(result);
+
+    const data = await syntheticRestorationSuccess().json();
+
+    data.original_preserved = false;
+
+    result.queueResponse(createResponse(200, data));
+
+    await result.profileElements[
+        "incident-restore-submit"
+    ].dispatch("click");
+
+    const requests = restorationRequests(result);
+
+    assert.equal(requests.length, 1);
+
+    const payload = JSON.parse(requests[0].options.body);
+
+    assert.equal(payload.current_sha256, "");
+    assert.equal(payload.current_problem, "file_missing");
+
+    assert.match(
+        result.profileElements[
+            "incident-recovery-status"
+        ].textContent,
+        /No original record was available/
+    );
+});
+
+test("Restoration supports valid pending recovery candidates",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const inspection = syntheticRecoveryInspection();
+
+    inspection.candidates[0].kind = "pending";
+
+    inspection.candidates[0].filename =
+        ".pending-00000000-0000-4000-8000-000000000002.json";
+
+    inspection.candidates[0].revision_exact =
+        "9007199254740995";
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, inspection)
+    );
+
+    await approveRestoration(result);
+
+    const data = await syntheticRestorationSuccess().json();
+
+    data.source_revision_exact = "9007199254740995";
+    data.revision_exact = "9007199254740996";
+    data.record.revision = 9007199254740996;
+
+    result.queueResponse(createResponse(200, data));
+
+    await result.profileElements[
+        "incident-restore-submit"
+    ].dispatch("click");
+
+    const requests = restorationRequests(result);
+
+    assert.equal(requests.length, 1);
+
+    const payload = JSON.parse(requests[0].options.body);
+
+    assert.equal(payload.kind, "pending");
+
+    assert.match(
+        result.profileElements[
+            "incident-recovery-status"
+        ].textContent,
+        /9007199254740996/
+    );
+});
+
+test("Restoration reports recovery maintenance warnings",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    const data = await syntheticRestorationSuccess().json();
+
+    data.maintenance.skipped = true;
+    data.maintenance.warning = "Retention unavailable";
+
+    result.queueResponse(createResponse(200, data));
+
+    await result.profileElements[
+        "incident-restore-submit"
+    ].dispatch("click");
+
+    const status = result.profileElements[
+        "incident-recovery-status"
+    ].textContent;
+
+    assert.match(status, /Restoration completed/);
+    assert.match(status, /Recovery maintenance requires review/);
+});
+
+test("Restoration rejects unexpected source revision",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    const data = await syntheticRestorationSuccess().json();
+
+    data.source_revision_exact = "9007199254740991";
+
+    result.queueResponse(createResponse(200, data));
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.match(
+        ui["incident-recovery-error"].textContent,
+        /outcome is unconfirmed/
+    );
+
+    assert.equal(ui["incident-recovery-content"].hidden, true);
+    assert.equal(restorationRequests(result).length, 1);
+});
+
+test("Restoration rejects non-increasing authoritative revision",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    const data = await syntheticRestorationSuccess().json();
+
+    data.revision_exact = "9007199254740993";
+    data.record.revision = 9007199254740992;
+
+    result.queueResponse(createResponse(200, data));
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.match(
+        ui["incident-recovery-error"].textContent,
+        /outcome is unconfirmed/
+    );
+
+    assert.equal(restorationRequests(result).length, 1);
+});
+
+test("Restoration rejects missing original preservation",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    const data = await syntheticRestorationSuccess().json();
+
+    data.original_preserved = false;
+
+    result.queueResponse(createResponse(200, data));
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.match(
+        ui["incident-recovery-error"].textContent,
+        /outcome is unconfirmed/
+    );
+});
+
+test("Restoration blocks settings navigation while pending",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    let resolveRestore;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveRestore = resolve;
+    }));
+
+    const ui = result.profileElements;
+
+    const request =
+        ui["incident-restore-submit"].dispatch("click");
+
+    try {
+        await result.openSettings();
+
+        assert.equal(
+            ui["incident-recovery"].hidden,
+            false
+        );
+
+        assert.equal(
+            ui["incident-recovery-back"].disabled,
+            true
+        );
+
+        assert.equal(restorationRequests(result).length, 1);
+    } finally {
+        resolveRestore(syntheticRestorationSuccess());
+        await request;
+    }
+});
+
+test("Restoration uncertainty requires fresh explicit approval",
+async () => {
+    const result = await runRestorationFrontend();
+
+    await approveRestoration(result);
+
+    result.queueResponse(
+        new Error("Lost restoration response")
+    );
+
+    const ui = result.profileElements;
+
+    await ui["incident-restore-submit"].dispatch("click");
+
+    result.queueResponse(createResponse(
+        200, syntheticRecoveryInspection()
+    ));
+
+    await ui["incident-recovery-refresh"].dispatch("click");
+
+    assert.match(
+        ui["incident-recovery-status"].textContent,
+        /Previous restoration outcome was uncertain/
+    );
+
+    assert.equal(ui["incident-restore-approval"].checked, false);
+    assert.equal(ui["incident-restore-submit"].disabled, true);
+
+    await restorationSelectButton(result).dispatch("click");
+    await ui["incident-restore-submit"].dispatch("click");
+
+    assert.equal(restorationRequests(result).length, 1);
 });

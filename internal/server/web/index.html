@@ -467,7 +467,7 @@
     <h2 id="incident-recovery-title">Investigation Recovery</h2>
 
     <p class="muted">
-        Inspect available recovery records. This view does not
+        Inspect available recovery records. Inspection does not
         modify or restore investigation files.
     </p>
 
@@ -489,6 +489,50 @@
             <h3>Current Investigation Record</h3>
             <div id="incident-recovery-current"></div>
         </section>
+
+        <section id="incident-restore-panel"
+                 class="incident-detail-panel"
+                 aria-labelledby="incident-restore-title"
+                 hidden>
+
+            <h3 id="incident-restore-title">
+                Confirm Restoration
+            </h3>
+
+            <p id="incident-restore-selection"></p>
+
+            <p class="muted">
+                Restoration replaces the current investigation
+                record with historical content and creates a
+                new revision. The original record is preserved
+                when available.
+            </p>
+
+            <label class="checkbox-field">
+                <input id="incident-restore-approval"
+                       type="checkbox"
+                       disabled>
+                I understand and approve this restoration.
+            </label>
+
+            <div class="incident-form-actions">
+                <button id="incident-restore-cancel"
+                        class="secondary-button"
+                        type="button"
+                        disabled>
+                    Cancel Selection
+                </button>
+
+                <button id="incident-restore-submit"
+                        class="secondary-button"
+                        type="button"
+                        disabled>
+                    Restore Selected Record
+                </button>
+            </div>
+
+        </section>
+
 
         <section class="incident-detail-panel">
             <h3>Recovery Files</h3>

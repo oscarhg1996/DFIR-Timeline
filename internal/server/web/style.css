@@ -604,3 +604,25 @@ h2 {
     font-size: 0.85rem;
     overflow-wrap: anywhere;
 }
+
+/* Investigation restoration */
+
+#incident-restore-panel {
+    border-left: 4px solid #f59e0b;
+    margin-top: 1rem;
+    margin-bottom: 1rem;
+}
+
+#incident-restore-selection {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.recovery-select-button {
+    margin-top: 0.75rem;
+}
+
+.recovery-selected {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
+}

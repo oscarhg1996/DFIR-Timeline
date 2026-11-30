@@ -1758,7 +1758,8 @@
     function createRecoveryWorkspace(
         requestInspection,
         onUnauthorized,
-        onBack
+        onBack,
+        requestRestore
     ) {
         const ids = {
             section: "incident-recovery",
@@ -1769,7 +1770,12 @@
             error: "incident-recovery-error",
             content: "incident-recovery-content",
             current: "incident-recovery-current",
-            list: "incident-recovery-list"
+            list: "incident-recovery-list",
+            restorePanel: "incident-restore-panel",
+            selection: "incident-restore-selection",
+            approval: "incident-restore-approval",
+            cancel: "incident-restore-cancel",
+            submit: "incident-restore-submit"
         };
 
         const ui = Object.fromEntries(
@@ -1785,8 +1791,120 @@
         let identifier = null;
         let generation = 0;
         let pending = false;
+        let restoring = false;
+        let inspection = null;
+        let selected = null;
+        let selectionButtons = [];
+        let uncertain = false;
+
+        function safeCurrent(candidate) {
+            if (!candidate) {
+                return false;
+            }
+
+            const problem = candidate.problem || "";
+            const digest = candidate.sha256 || "";
+
+            if (problem === "file_missing") {
+                return !candidate.valid && digest === "";
+            }
+
+            return /^[0-9a-f]{64}$/.test(digest) &&
+                (
+                    (candidate.valid && problem === "") ||
+                    (!candidate.valid &&
+                     ["invalid_record", "incident_id_mismatch"]
+                         .includes(problem))
+                );
+        }
+
+        function eligible(candidate) {
+            return Boolean(
+                candidate &&
+                candidate.valid &&
+                ["snapshot", "pending"].includes(candidate.kind) &&
+                /^[0-9a-f]{64}$/.test(candidate.sha256 || "") &&
+                candidate.filename.length <= 128 &&
+                candidate.filename.endsWith(".json") &&
+                !candidate.filename.includes("..") &&
+                !/[\/\\:]/.test(candidate.filename)
+            );
+        }
+
+        function updateRestoreControls() {
+            const available = Boolean(
+                inspection &&
+                safeCurrent(inspection.current) &&
+                !pending &&
+                !restoring
+            );
+
+            const selectionValid = Boolean(
+                available &&
+                selected &&
+                inspection.candidates.includes(selected) &&
+                eligible(selected)
+            );
+
+            ui.restorePanel.hidden = selected === null;
+            ui.approval.disabled = !selectionValid;
+            ui.cancel.disabled = restoring || selected === null;
+
+            ui.submit.disabled =
+                !selectionValid || !ui.approval.checked;
+
+            ui.back.disabled = restoring;
+            ui.refresh.disabled =
+                identifier === null || pending || restoring;
+
+            for (const entry of selectionButtons) {
+                entry.button.disabled = !available;
+
+                if (entry.candidate === selected) {
+                    entry.item.classList.add("recovery-selected");
+                } else {
+                    entry.item.classList.remove("recovery-selected");
+                }
+            }
+        }
+
+        function clearSelection() {
+            selected = null;
+            ui.approval.checked = false;
+            ui.selection.textContent = "";
+            updateRestoreControls();
+        }
+
+        function selectCandidate(candidate, inspected) {
+            if (
+                pending ||
+                restoring ||
+                inspection !== inspected ||
+                !inspection ||
+                !safeCurrent(inspection.current) ||
+                !inspection.candidates.includes(candidate) ||
+                !eligible(candidate)
+            ) {
+                return;
+            }
+
+            selected = candidate;
+            ui.approval.checked = false;
+
+            ui.selection.textContent =
+                "Selected revision: " + candidate.revision_exact +
+                "\nFile: " + candidate.filename +
+                "\nTitle: " + candidate.title +
+                "\nSHA-256: " + candidate.sha256 +
+                "\nHistorical content will replace the current record.";
+
+            updateRestoreControls();
+        }
 
         function clearResults() {
+            inspection = null;
+            selectionButtons = [];
+            clearSelection();
             ui.content.hidden = true;
             ui.current.replaceChildren();
             ui.list.replaceChildren();
@@ -1798,6 +1916,8 @@
             generation++;
             identifier = null;
             pending = false;
+            restoring = false;
+            uncertain = false;
 
             clearResults();
 
@@ -1891,6 +2011,10 @@
         }
 
         function render(data) {
+            inspection = data;
+            selectionButtons = [];
+            clearSelection();
+
             ui.current.replaceChildren(
                 renderCandidate(data.current, "div")
             );
@@ -1898,9 +2022,35 @@
             ui.list.replaceChildren();
 
             for (const candidate of data.candidates) {
-                ui.list.append(
-                    renderCandidate(candidate, "li")
-                );
+                const item = renderCandidate(candidate, "li");
+
+                if (
+                    eligible(candidate) &&
+                    safeCurrent(data.current)
+                ) {
+                    const button =
+                        document.createElement("button");
+
+                    button.type = "button";
+                    button.textContent = "Select for Restoration";
+
+                    button.classList.add("secondary-button");
+                    button.classList.add("recovery-select-button");
+
+                    button.addEventListener("click", () =>
+                        selectCandidate(candidate, data)
+                    );
+
+                    item.append(button);
+
+                    selectionButtons.push({
+                        button,
+                        item,
+                        candidate
+                    });
+                }
+
+                ui.list.append(item);
             }
 
             const validCount = data.candidates.filter(
@@ -1911,11 +2061,23 @@
                 `${data.candidates.length} recovery files; ` +
                 `${validCount} valid records. Read-only inspection.`;
 
+            if (!safeCurrent(data.current)) {
+                ui.status.textContent +=
+                    " Current record state does not permit safe restoration.";
+            }
+
+            if (uncertain) {
+                ui.status.textContent +=
+                    " Previous restoration outcome was uncertain. " +
+                    "Review the current revision before approving any new restoration.";
+            }
+
             ui.content.hidden = false;
+            updateRestoreControls();
         }
 
         async function refresh() {
-            if (identifier === null || pending) {
+            if (identifier === null || pending || restoring) {
                 return;
             }
 
@@ -2008,7 +2170,187 @@
             } finally {
                 if (isCurrent()) {
                     pending = false;
-                    ui.refresh.disabled = false;
+                    updateRestoreControls();
+                }
+            }
+        }
+
+        async function restoreSelected() {
+            if (
+                identifier === null ||
+                pending ||
+                restoring ||
+                !inspection ||
+                !selected ||
+                !ui.approval.checked ||
+                !safeCurrent(inspection.current) ||
+                !inspection.candidates.includes(selected) ||
+                !eligible(selected)
+            ) {
+                return;
+            }
+
+            const requestedID = identifier;
+            const requestGeneration = generation;
+            const inspected = inspection;
+            const candidate = selected;
+
+            const payload = {
+                confirm_restore: true,
+                kind: candidate.kind,
+                filename: candidate.filename,
+                sha256: candidate.sha256,
+                current_sha256: inspected.current.sha256 || "",
+                current_problem: inspected.current.problem || ""
+            };
+
+            let highestRevision = 0n;
+
+            for (const item of [
+                inspected.current,
+                ...inspected.candidates
+            ]) {
+                if (item.valid) {
+                    const revision = BigInt(item.revision_exact);
+
+                    if (revision > highestRevision) {
+                        highestRevision = revision;
+                    }
+                }
+            }
+
+            const isCurrent = () =>
+                generation === requestGeneration &&
+                identifier === requestedID;
+
+            restoring = true;
+            ui.approval.checked = false;
+            ui.error.textContent = "";
+            ui.error.hidden = true;
+
+            ui.status.textContent =
+                "Restoring selected investigation record...";
+
+            updateRestoreControls();
+
+            try {
+                const response = await requestRestore(
+                    requestedID, payload
+                );
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (response.status === 409) {
+                    const data = await response.json();
+
+                    if (!isCurrent()) {
+                        return;
+                    }
+
+                    const conflicts = [
+                        "recovery_current_changed",
+                        "recovery_candidate_changed",
+                        "identity_conflict",
+                        "recovery_scan_limit",
+                        "revision_exhausted",
+                        "timestamp_conflict",
+                        "profile_required"
+                    ];
+
+                    if (!conflicts.includes(data?.code)) {
+                        throw new Error(
+                            "Unrecognized restoration conflict"
+                        );
+                    }
+
+                    showError(
+                        "Restoration blocked: " + data.code +
+                        ". Inspect recovery files again before restoring."
+                    );
+
+                    return;
+                }
+
+                if (response.status !== 200) {
+                    throw new Error(
+                        "Restoration outcome not confirmed"
+                    );
+                }
+
+                const data = await response.json();
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                validateIncidentRecord(data, requestedID);
+
+                if (
+                    data.source_revision_exact !==
+                        candidate.revision_exact ||
+                    BigInt(data.revision_exact) <= highestRevision ||
+                    typeof data.original_preserved !== "boolean" ||
+                    (
+                        inspected.current.problem !== "file_missing" &&
+                        !data.original_preserved
+                    ) ||
+                    data.record.metadata.title !== candidate.title ||
+                    data.record.metadata.case_number !==
+                        (candidate.case_number || "") ||
+                    !data.maintenance ||
+                    typeof data.maintenance.skipped !== "boolean" ||
+                    (
+                        data.maintenance.warning !== undefined &&
+                        typeof data.maintenance.warning !== "string"
+                    )
+                ) {
+                    throw new Error(
+                        "Unexpected restoration response"
+                    );
+                }
+
+                uncertain = false;
+                clearResults();
+
+                ui.status.textContent =
+                    "Restoration completed. Source revision " +
+                    data.source_revision_exact +
+                    " is now authoritative as revision " +
+                    data.revision_exact + "." +
+                    (
+                        data.original_preserved
+                            ? " Original record preserved."
+                            : " No original record was available."
+                    ) +
+                    (
+                        data.maintenance.skipped ||
+                        data.maintenance.warning
+                            ? " Recovery maintenance requires review."
+                            : ""
+                    ) +
+                    " Refresh to inspect the resulting records.";
+
+            } catch {
+                if (isCurrent()) {
+                    uncertain = true;
+
+                    showError(
+                        "Restoration outcome is unconfirmed. " +
+                        "Do not retry automatically. Refresh recovery " +
+                        "information and review the current record."
+                    );
+                }
+            } finally {
+                if (isCurrent()) {
+                    restoring = false;
+                    updateRestoreControls();
                 }
             }
         }
@@ -2034,22 +2376,35 @@
         }
 
         ui.back.addEventListener("click", () => {
-            if (identifier !== null) {
+            if (identifier !== null && !restoring) {
                 return onBack();
             }
         });
 
         ui.refresh.addEventListener("click", refresh);
 
+        ui.approval.addEventListener(
+            "change", updateRestoreControls
+        );
+
+        ui.cancel.addEventListener("click", () => {
+            if (!restoring) {
+                clearSelection();
+            }
+        });
+
+        ui.submit.addEventListener("click", restoreSelected);
+
         reset();
 
         return Object.freeze({
             show,
-            reset
+            reset,
+            blocksNavigation: () => restoring
         });
     }
 
-    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate) {
+    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate, requestRestore) {
         const ui = {
             section: document.getElementById("incident-catalog"),
             refresh: document.getElementById("incident-refresh"),
@@ -2084,7 +2439,8 @@
         const recovery = createRecoveryWorkspace(
             identifier => requestIncident(identifier, true),
             onUnauthorized,
-            show
+            show,
+            requestRestore
         );
 
         async function openRecovery(entry) {
@@ -2355,7 +2711,9 @@
             show,
             reset,
             isCreationPending: () => creation.isPending(),
-            hasUnresolvedEdits: workspace.blocksNavigation
+            hasUnresolvedEdits: () =>
+                workspace.blocksNavigation() ||
+                recovery.blocksNavigation()
         });
     }
 
