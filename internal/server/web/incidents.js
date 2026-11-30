@@ -89,6 +89,269 @@
         });
     }
 
+    const DISPOSITIONS = Object.freeze({
+        undetermined: "Undetermined",
+        true_positive: "True positive",
+        false_positive: "False positive",
+        benign_positive: "Benign positive",
+        inconclusive: "Inconclusive"
+    });
+
+    function validateIncidentRecord(data, identifier) {
+        const record = data?.record;
+        const metadata = record?.metadata;
+        const investigator = metadata?.investigator;
+
+        if (!record ||
+            record.schema_version !== 1 ||
+            record.incident_id !== identifier ||
+            !UUID_PATTERN.test(identifier) ||
+            !validRevision(data.revision_exact) ||
+            typeof data.version_token !== "string" ||
+            !/^[0-9a-f]{64}$/.test(data.version_token) ||
+            !metadata ||
+            typeof metadata.title !== "string" ||
+            !metadata.title.trim() ||
+            typeof metadata.case_number !== "string" ||
+            typeof metadata.description !== "string" ||
+            !Object.hasOwn(SEVERITIES, metadata.severity) ||
+            !Object.hasOwn(STATUSES, metadata.status) ||
+            !Object.hasOwn(DISPOSITIONS, metadata.disposition) ||
+            !investigator ||
+            typeof investigator.first_name !== "string" ||
+            !investigator.first_name.trim() ||
+            typeof investigator.last_name !== "string" ||
+            !investigator.last_name.trim() ||
+            typeof record.settings?.display_timezone !== "string" ||
+            !record.settings.display_timezone ||
+            typeof record.created_at !== "string" ||
+            typeof record.updated_at !== "string" ||
+            !record.created_at.endsWith("Z") ||
+            !record.updated_at.endsWith("Z") ||
+            !Number.isFinite(Date.parse(record.created_at)) ||
+            !Number.isFinite(Date.parse(record.updated_at))) {
+
+            throw new Error("Invalid investigation record");
+        }
+
+        return data;
+    }
+
+    function createIncidentWorkspace(
+        requestIncident,
+        onUnauthorized,
+        onBack
+    ) {
+        const ids = {
+            section: "incident-workspace",
+            back: "incident-workspace-back",
+            status: "incident-workspace-status",
+            error: "incident-workspace-error",
+            content: "incident-workspace-content",
+            title: "incident-workspace-title",
+            summary: "incident-workspace-summary",
+            caseNumber: "incident-detail-case",
+            severity: "incident-detail-severity",
+            incidentStatus: "incident-detail-status",
+            disposition: "incident-detail-disposition",
+            investigator: "incident-detail-investigator",
+            revision: "incident-detail-revision",
+            created: "incident-detail-created",
+            updated: "incident-detail-updated",
+            identifier: "incident-detail-id",
+            description: "incident-detail-description"
+        };
+
+        const ui = Object.fromEntries(
+            Object.entries(ids).map(([key, id]) =>
+                [key, document.getElementById(id)]
+            )
+        );
+
+        if (Object.values(ui).some(element => !element)) {
+            throw new Error("Investigation workspace unavailable");
+        }
+
+        let generation = 0;
+        let active = false;
+
+        const displayed = [
+            ui.title,
+            ui.summary,
+            ui.caseNumber,
+            ui.severity,
+            ui.incidentStatus,
+            ui.disposition,
+            ui.investigator,
+            ui.revision,
+            ui.created,
+            ui.updated,
+            ui.identifier,
+            ui.description
+        ];
+
+        function reset() {
+            generation++;
+            active = false;
+
+            ui.section.hidden = true;
+            ui.content.hidden = true;
+            ui.error.hidden = true;
+
+            ui.error.textContent = "";
+            ui.status.textContent = "";
+            ui.back.disabled = true;
+
+            for (const element of displayed) {
+                element.textContent = "";
+            }
+        }
+
+        function showError(message) {
+            ui.content.hidden = true;
+            ui.status.textContent = "";
+            ui.error.textContent = message;
+            ui.error.hidden = false;
+        }
+
+        function render(data) {
+            const record = data.record;
+            const metadata = record.metadata;
+
+            ui.title.textContent = metadata.title;
+            ui.summary.textContent =
+                "Revision " + data.revision_exact;
+
+            ui.caseNumber.textContent =
+                metadata.case_number || "Not assigned";
+
+            ui.severity.textContent =
+                SEVERITIES[metadata.severity];
+
+            ui.incidentStatus.textContent =
+                STATUSES[metadata.status];
+
+            ui.disposition.textContent =
+                DISPOSITIONS[metadata.disposition];
+
+            ui.investigator.textContent = [
+                metadata.investigator.first_name,
+                metadata.investigator.last_name
+            ].join(" ");
+
+            ui.revision.textContent = data.revision_exact;
+            ui.created.textContent = record.created_at;
+            ui.updated.textContent = record.updated_at;
+            ui.identifier.textContent = record.incident_id;
+
+            ui.description.textContent =
+                metadata.description || "No description provided.";
+
+            ui.status.textContent =
+                "Investigation loaded from local storage.";
+
+            ui.content.hidden = false;
+        }
+
+        async function show(identifier) {
+            reset();
+
+            if (typeof identifier !== "string" ||
+                !UUID_PATTERN.test(identifier)) {
+                return;
+            }
+
+            active = true;
+
+            ui.section.hidden = false;
+            ui.back.disabled = false;
+            ui.status.textContent = "Opening investigation...";
+
+            const requestGeneration = generation;
+
+            const isCurrent = () =>
+                active && generation === requestGeneration;
+
+            try {
+                const response =
+                    await requestIncident(identifier);
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (response.status === 404) {
+                    showError("Investigation no longer exists.");
+                    return;
+                }
+
+                if (response.status === 409) {
+                    const data = await response.json();
+
+                    if (!isCurrent()) {
+                        return;
+                    }
+
+                    if (data?.code === "recovery_required") {
+                        showError(
+                            "Investigation requires recovery before it can be opened."
+                        );
+                    } else if (data?.code === "identity_conflict") {
+                        showError(
+                            "Investigation identifier is ambiguous."
+                        );
+                    } else {
+                        showError(
+                            "Investigation cannot be opened due to a conflict."
+                        );
+                    }
+
+                    return;
+                }
+
+                if (response.status !== 200) {
+                    showError("Unable to open investigation.");
+                    return;
+                }
+
+                const data = await response.json();
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                render(
+                    validateIncidentRecord(data, identifier)
+                );
+
+            } catch {
+                if (isCurrent()) {
+                    showError(
+                        "Unable to load or validate the investigation."
+                    );
+                }
+            }
+        }
+
+        ui.back.addEventListener("click", () => {
+            if (active) {
+                return onBack();
+            }
+        });
+
+        reset();
+
+        return Object.freeze({
+            show,
+            reset
+        });
+    }
+
     function createIncidentForm(
         requestCreate,
         onUnauthorized,
@@ -541,11 +804,12 @@
             activate,
             reset,
             setAvailable,
-            isPending: () => pending
+            isPending: () => pending,
+            isOpen: () => opened
         });
     }
 
-    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate) {
+    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident) {
         const ui = {
             section: document.getElementById("incident-catalog"),
             refresh: document.getElementById("incident-refresh"),
@@ -569,6 +833,32 @@
             onUnauthorized,
             refresh
         );
+
+        const workspace = createIncidentWorkspace(
+            requestIncident,
+            onUnauthorized,
+            show
+        );
+
+        async function openIncident(entry) {
+            if (!active ||
+                pending ||
+                creation.isPending() ||
+                !entries.includes(entry) ||
+                entry.state !== "available") {
+                return;
+            }
+
+            if (creation.isOpen()) {
+                ui.status.textContent =
+                    "Finish or cancel investigation creation before opening another investigation.";
+                return;
+            }
+
+            reset();
+
+            await workspace.show(entry.id);
+        }
 
         function clearError() {
             ui.error.textContent = "";
@@ -645,6 +935,23 @@
                 }
 
                 item.append(title, details);
+
+                if (entry.state === "available") {
+                    const button =
+                        document.createElement("button");
+
+                    button.type = "button";
+                    button.classList.add("secondary-button");
+                    button.classList.add("incident-open-button");
+                    button.textContent = "Open Investigation";
+
+                    button.addEventListener("click", () =>
+                        openIncident(entry)
+                    );
+
+                    item.append(button);
+                }
+
                 ui.list.append(item);
             }
         }
@@ -727,6 +1034,7 @@
             entries = [];
 
             creation.reset();
+            workspace.reset();
             ui.section.hidden = true;
             ui.refresh.disabled = true;
             ui.search.disabled = true;

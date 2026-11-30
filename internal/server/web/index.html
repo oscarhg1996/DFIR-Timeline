@@ -199,7 +199,103 @@
 
                 <h3 id="investigator-name"></h3>
 
-                <section id="incident-catalog" hidden
+                <section id="incident-workspace"
+         aria-labelledby="incident-workspace-title"
+         hidden>
+
+    <button id="incident-workspace-back"
+            class="secondary-button"
+            type="button">
+        Return to Investigations
+    </button>
+
+    <p id="incident-workspace-status"
+       class="muted"
+       role="status"></p>
+
+    <p id="incident-workspace-error"
+       class="form-error"
+       role="alert"
+       hidden></p>
+
+    <div id="incident-workspace-content" hidden>
+
+        <h2 id="incident-workspace-title"></h2>
+
+        <p id="incident-workspace-summary"
+           class="muted"></p>
+
+        <section class="incident-detail-panel">
+            <h3>Investigation Details</h3>
+
+            <dl class="incident-metadata">
+
+                <div>
+                    <dt>Case number</dt>
+                    <dd id="incident-detail-case"></dd>
+                </div>
+
+                <div>
+                    <dt>Severity</dt>
+                    <dd id="incident-detail-severity"></dd>
+                </div>
+
+                <div>
+                    <dt>Status</dt>
+                    <dd id="incident-detail-status"></dd>
+                </div>
+
+                <div>
+                    <dt>Disposition</dt>
+                    <dd id="incident-detail-disposition"></dd>
+                </div>
+
+                <div>
+                    <dt>Investigator</dt>
+                    <dd id="incident-detail-investigator"></dd>
+                </div>
+
+                <div>
+                    <dt>Revision</dt>
+                    <dd id="incident-detail-revision"></dd>
+                </div>
+
+                <div>
+                    <dt>Created (UTC)</dt>
+                    <dd id="incident-detail-created"></dd>
+                </div>
+
+                <div>
+                    <dt>Last modified (UTC)</dt>
+                    <dd id="incident-detail-updated"></dd>
+                </div>
+
+                <div class="incident-detail-full">
+                    <dt>Incident identifier</dt>
+                    <dd id="incident-detail-id"></dd>
+                </div>
+
+                <div class="incident-detail-full">
+                    <dt>Description</dt>
+                    <dd id="incident-detail-description"></dd>
+                </div>
+
+            </dl>
+        </section>
+
+        <section class="incident-detail-panel">
+            <h3>Timeline</h3>
+
+            <p class="muted">
+                Timeline event management will be introduced
+                in a future development milestone.
+            </p>
+        </section>
+
+    </div>
+</section>
+
+<section id="incident-catalog" hidden
          aria-labelledby="incident-catalog-title">
 
     <div class="catalog-heading">

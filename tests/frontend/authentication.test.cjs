@@ -171,7 +171,24 @@ async function runFrontend(options = {}) {
             "incident-duplicate-suggestion",
             "incident-confirm-duplicate",
             "incident-create-cancel",
-            "incident-create-submit"
+            "incident-create-submit",
+            "incident-workspace",
+            "incident-workspace-back",
+            "incident-workspace-status",
+            "incident-workspace-error",
+            "incident-workspace-content",
+            "incident-workspace-title",
+            "incident-workspace-summary",
+            "incident-detail-case",
+            "incident-detail-severity",
+            "incident-detail-status",
+            "incident-detail-disposition",
+            "incident-detail-investigator",
+            "incident-detail-revision",
+            "incident-detail-created",
+            "incident-detail-updated",
+            "incident-detail-id",
+            "incident-detail-description"
         ].map(id => [id, createElement()])
     );
 
@@ -4499,4 +4516,471 @@ async () => {
     await pending;
 
     assert.equal(ui["incident-create-submit"].disabled, false);
+});
+
+const workspaceTestID =
+    "00000000-0000-4000-8000-000000000001";
+
+function syntheticWorkspaceRecord(overrides = {}) {
+    return {
+        record: {
+            schema_version: 1,
+            incident_id: workspaceTestID,
+            revision: 9007199254740992,
+            metadata: {
+                title: "Synthetic Investigation",
+                case_number: "TEST-001",
+                description: "Synthetic investigation description",
+                severity: "medium",
+                status: "open",
+                disposition: "undetermined",
+                investigator: {
+                    first_name: "Tester",
+                    last_name: "Two"
+                }
+            },
+            settings: {
+                display_timezone: "UTC"
+            },
+            created_at: "2026-11-30T01:13:23.2356118Z",
+            updated_at: "2026-11-30T01:13:23.2356118Z"
+        },
+        revision_exact: "9007199254740993",
+        version_token: "a".repeat(64),
+        ...overrides
+    };
+}
+
+async function runWorkspaceFrontend() {
+    return runCatalogFrontend([
+        syntheticCatalogEntry({
+            title: "Synthetic Investigation"
+        })
+    ]);
+}
+
+function workspaceOpenButton(result) {
+    return result.profileElements[
+        "incident-list"
+    ].children[0].children[2];
+}
+
+function workspaceRequests(result) {
+    return result.requests.filter(request =>
+        request.url.startsWith("/api/incidents/")
+    );
+}
+
+async function openSyntheticWorkspace(
+    result,
+    response = createResponse(200, syntheticWorkspaceRecord())
+) {
+    result.queueResponse(response);
+
+    await workspaceOpenButton(result).dispatch("click");
+}
+
+test("Workspace opens selected investigation using authenticated GET",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(result);
+
+    const requests = workspaceRequests(result);
+    const ui = result.profileElements;
+
+    assert.equal(requests.length, 1);
+
+    assert.equal(
+        requests[0].url,
+        "/api/incidents/" + workspaceTestID
+    );
+
+    const options = requests[0].options;
+
+    assert.equal(options.method, "GET");
+    assert.equal(options.headers.Authorization, "Bearer " + sessionToken);
+    assert.equal(options.mode, "same-origin");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.referrerPolicy, "no-referrer");
+
+    assert.equal(ui["incident-catalog"].hidden, true);
+    assert.equal(ui["incident-workspace"].hidden, false);
+    assert.equal(ui["incident-workspace-content"].hidden, false);
+    assert.equal(creationRequests(result).length, 0);
+});
+
+test("Workspace displays persisted investigation metadata",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(result);
+
+    const ui = result.profileElements;
+
+    const expected = {
+        "incident-workspace-title": "Synthetic Investigation",
+        "incident-detail-case": "TEST-001",
+        "incident-detail-severity": "Medium",
+        "incident-detail-status": "Open",
+        "incident-detail-disposition": "Undetermined",
+        "incident-detail-investigator": "Tester Two",
+        "incident-detail-id": workspaceTestID,
+        "incident-detail-description":
+            "Synthetic investigation description"
+    };
+
+    for (const [id, value] of Object.entries(expected)) {
+        assert.equal(ui[id].textContent, value);
+    }
+});
+
+test("Workspace preserves exact revision and timestamp precision",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(result);
+
+    const ui = result.profileElements;
+
+    assert.equal(
+        ui["incident-detail-revision"].textContent,
+        "9007199254740993"
+    );
+
+    assert.equal(
+        ui["incident-detail-created"].textContent,
+        "2026-11-30T01:13:23.2356118Z"
+    );
+
+    assert.equal(
+        ui["incident-detail-updated"].textContent,
+        "2026-11-30T01:13:23.2356118Z"
+    );
+});
+
+test("Workspace renders investigator content as literal text",
+async () => {
+    const result = await runWorkspaceFrontend();
+    const data = syntheticWorkspaceRecord();
+
+    data.record.metadata.title = '<img src=x onerror="alert(1)">';
+    data.record.metadata.description = "<script>alert(1)</script>";
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(200, data)
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(
+        ui["incident-workspace-title"].textContent,
+        data.record.metadata.title
+    );
+
+    assert.equal(
+        ui["incident-detail-description"].textContent,
+        data.record.metadata.description
+    );
+
+    assert.equal(
+        ui["incident-detail-description"].children.length,
+        0
+    );
+});
+
+test("Workspace rejects mismatched incident identifiers",
+async () => {
+    const result = await runWorkspaceFrontend();
+    const data = syntheticWorkspaceRecord();
+
+    data.record.incident_id =
+        "00000000-0000-4000-8000-000000000002";
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(200, data)
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-workspace-content"].hidden, true);
+    assert.equal(ui["incident-workspace-error"].hidden, false);
+    assert.equal(ui["incident-workspace-title"].textContent, "");
+});
+
+test("Workspace rejects invalid version tokens",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(200, syntheticWorkspaceRecord({
+            version_token: "invalid"
+        }))
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-workspace-content"].hidden, true);
+    assert.equal(ui["incident-workspace-error"].hidden, false);
+});
+
+test("Workspace rejects invalid exact revisions",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(200, syntheticWorkspaceRecord({
+            revision_exact: "18446744073709551616"
+        }))
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-workspace-content"].hidden, true);
+    assert.equal(ui["incident-workspace-error"].hidden, false);
+});
+
+test("Workspace reports missing investigations",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(404, {
+            code: "incident_not_found"
+        })
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-workspace-content"].hidden, true);
+
+    assert.match(
+        ui["incident-workspace-error"].textContent,
+        /no longer exists/
+    );
+});
+
+test("Workspace reports recovery requirements",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(409, {
+            code: "recovery_required"
+        })
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-workspace-content"].hidden, true);
+
+    assert.match(
+        ui["incident-workspace-error"].textContent,
+        /requires recovery/
+    );
+});
+
+test("Workspace reports identity conflicts",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(409, {
+            code: "identity_conflict"
+        })
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-workspace-content"].hidden, true);
+
+    assert.match(
+        ui["incident-workspace-error"].textContent,
+        /identifier is ambiguous/
+    );
+});
+
+test("Workspace returns to a refreshed catalog",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(result);
+
+    const ui = result.profileElements;
+
+    result.queueResponse(createResponse(200, {
+        incidents: [syntheticCatalogEntry()]
+    }));
+
+    await ui["incident-workspace-back"].dispatch("click");
+
+    assert.equal(ui["incident-catalog"].hidden, false);
+    assert.equal(ui["incident-workspace"].hidden, true);
+    assert.equal(ui["incident-workspace-title"].textContent, "");
+    assert.equal(ui["incident-detail-description"].textContent, "");
+    assert.equal(ui["incident-list"].children.length, 1);
+
+    assert.equal(
+        result.requests.filter(request =>
+            request.url === "/api/incidents" &&
+            request.options.method === "GET"
+        ).length,
+        2
+    );
+});
+
+test("Workspace clears investigation details on session expiration",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(result);
+
+    const ui = result.profileElements;
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    assert.equal(ui["incident-workspace"].hidden, true);
+    assert.equal(ui["incident-workspace-content"].hidden, true);
+    assert.equal(ui["incident-workspace-title"].textContent, "");
+    assert.equal(ui["incident-detail-description"].textContent, "");
+    assert.equal(ui["incident-detail-id"].textContent, "");
+    assert.equal(ui["incident-detail-investigator"].textContent, "");
+});
+
+test("Workspace ignores delayed responses after session expiration",
+async () => {
+    const result = await runWorkspaceFrontend();
+    const ui = result.profileElements;
+
+    let resolveWorkspace;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveWorkspace = resolve;
+    }));
+
+    const pending = workspaceOpenButton(result).dispatch("click");
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    resolveWorkspace(
+        createResponse(200, syntheticWorkspaceRecord())
+    );
+
+    await pending;
+
+    assert.equal(ui["incident-workspace"].hidden, true);
+    assert.equal(ui["incident-workspace-title"].textContent, "");
+    assert.equal(ui["incident-detail-description"].textContent, "");
+});
+
+test("Workspace ignores delayed responses after returning to catalog",
+async () => {
+    const result = await runWorkspaceFrontend();
+    const ui = result.profileElements;
+
+    let resolveWorkspace;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveWorkspace = resolve;
+    }));
+
+    const pending = workspaceOpenButton(result).dispatch("click");
+
+    result.queueResponse(createResponse(200, {
+        incidents: [syntheticCatalogEntry()]
+    }));
+
+    await ui["incident-workspace-back"].dispatch("click");
+
+    resolveWorkspace(
+        createResponse(200, syntheticWorkspaceRecord())
+    );
+
+    await pending;
+
+    assert.equal(ui["incident-catalog"].hidden, false);
+    assert.equal(ui["incident-workspace"].hidden, true);
+    assert.equal(ui["incident-workspace-title"].textContent, "");
+    assert.equal(ui["incident-list"].children.length, 1);
+});
+
+test("Workspace protects unfinished investigation creation",
+async () => {
+    const result = await runWorkspaceFrontend();
+    const ui = result.profileElements;
+
+    await ui["incident-new"].dispatch("click");
+
+    ui["incident-title"].value = "Unfinished Investigation";
+
+    await workspaceOpenButton(result).dispatch("click");
+
+    assert.equal(workspaceRequests(result).length, 0);
+    assert.equal(ui["incident-workspace"].hidden, true);
+    assert.equal(ui["incident-create-section"].hidden, false);
+
+    assert.equal(
+        ui["incident-title"].value,
+        "Unfinished Investigation"
+    );
+});
+
+test("Workspace rejects unauthorized retrieval",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticWorkspace(
+        result,
+        createResponse(401, {})
+    );
+
+    assertLocked(result);
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-workspace"].hidden, true);
+    assert.equal(ui["incident-workspace-title"].textContent, "");
+});
+
+test("Workspace prevents opening unavailable catalog entries",
+async () => {
+    const result = await runCatalogFrontend([
+        {
+            incident_id: workspaceTestID,
+            state: "recovery_required"
+        },
+        {
+            incident_id:
+                "00000000-0000-4000-8000-000000000002",
+            state: "identity_conflict"
+        }
+    ]);
+
+    const items =
+        result.profileElements["incident-list"].children;
+
+    assert.equal(items.length, 2);
+
+    for (const item of items) {
+        assert.equal(item.children.length, 2);
+    }
+
+    assert.equal(workspaceRequests(result).length, 0);
 });

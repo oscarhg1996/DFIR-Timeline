@@ -435,3 +435,63 @@ h2 {
     margin-bottom: 0.5rem;
     white-space: pre-wrap;
 }
+
+/* Investigation workspace */
+
+#incident-workspace {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+    min-width: 0;
+}
+
+#incident-workspace-title {
+    margin-top: 1.25rem;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.incident-detail-panel {
+    margin-top: 1.25rem;
+    padding: 1.25rem;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+}
+
+.incident-metadata {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 0;
+}
+
+.incident-metadata dt {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.incident-metadata dd {
+    margin: 0.25rem 0 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.incident-detail-full {
+    grid-column: 1 / -1;
+}
+
+.incident-open-button {
+    margin-top: 0.75rem;
+}
+
+.catalog-heading .primary-button {
+    width: auto;
+}
+
+@media (max-width: 600px) {
+    .incident-metadata {
+        grid-template-columns: 1fr;
+    }
+}

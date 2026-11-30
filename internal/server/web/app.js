@@ -1364,6 +1364,19 @@
                     "POST",
                     payload
                 );
+            },
+            async identifier => {
+                if (sessionToken === null ||
+                    currentInvestigator === null ||
+                    typeof identifier !== "string" ||
+                    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(identifier)) {
+                    throw new Error("Investigation request unavailable");
+                }
+
+                return profileRequest(
+                    "/api/incidents/" + identifier,
+                    "GET"
+                );
             }
         );
     } catch {
