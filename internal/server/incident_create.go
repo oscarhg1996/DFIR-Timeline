@@ -1,10 +1,8 @@
 package server
 
 import (
-	"encoding/hex"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
@@ -70,30 +68,12 @@ func createIncidentHandler(
 			return
 		}
 
-		if request.ConfirmDuplicate != (request.ConflictFingerprint != "") {
-			writeIncidentError(
-				w, http.StatusBadRequest,
-				"invalid_approval",
-				"Confirmation and conflict fingerprint must be supplied together",
-			)
+		if !validateDuplicateApproval(
+			w,
+			request.ConfirmDuplicate,
+			request.ConflictFingerprint,
+		) {
 			return
-		}
-
-		if request.ConfirmDuplicate {
-			fingerprint := request.ConflictFingerprint
-
-			_, err := hex.DecodeString(fingerprint)
-
-			if len(fingerprint) != 64 ||
-				err != nil ||
-				fingerprint != strings.ToLower(fingerprint) {
-				writeIncidentError(
-					w, http.StatusBadRequest,
-					"invalid_approval",
-					"Invalid conflict fingerprint",
-				)
-				return
-			}
 		}
 
 		if profileStore == nil {

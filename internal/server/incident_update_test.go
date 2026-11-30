@@ -476,8 +476,6 @@ func TestIncidentUpdateRejectsControlledFields(t *testing.T) {
 		"investigator",
 		"storage_path",
 		"allow_duplicate",
-		"confirm_duplicate",
-		"conflict_fingerprint",
 		"TITLE",
 	} {
 		fields := updateRequestFields(t, f.record)

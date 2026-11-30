@@ -12,8 +12,10 @@ import (
 )
 
 type incidentUpdateRequest struct {
-	ExpectedRevision string `json:"expected_revision"`
-	ExpectedVersion  string `json:"expected_version"`
+	ConfirmDuplicate    bool   `json:"confirm_duplicate,omitempty"`
+	ConflictFingerprint string `json:"conflict_fingerprint,omitempty"`
+	ExpectedRevision    string `json:"expected_revision"`
+	ExpectedVersion     string `json:"expected_version"`
 
 	Title           *string               `json:"title"`
 	CaseNumber      *string               `json:"case_number"`
@@ -78,6 +80,16 @@ func updateIncidentHandler(
 			"status",
 			"disposition",
 			"display_timezone",
+			"confirm_duplicate",
+			"conflict_fingerprint",
+		) {
+			return
+		}
+
+		if !validateDuplicateApproval(
+			w,
+			request.ConfirmDuplicate,
+			request.ConflictFingerprint,
 		) {
 			return
 		}
@@ -169,11 +181,12 @@ func updateIncidentHandler(
 			DisplayTimezone: *request.DisplayTimezone,
 		}
 
-		result, maintenance, err := store.UpdateByID(
+		result, maintenance, err := store.UpdateByIDWithApproval(
 			r.PathValue("id"),
 			revision,
 			version,
 			input,
+			request.ConflictFingerprint,
 		)
 
 		var revisionConflict *incident.RevisionConflictError
@@ -217,14 +230,23 @@ func updateIncidentHandler(
 			)
 
 		case errors.As(err, &duplicate):
+			if len(duplicate.Matches) == 0 {
+				writeIncidentError(
+					w, http.StatusConflict,
+					"duplicate_conflict_changed",
+					"Duplicate conflicts changed. Review and submit again.",
+				)
+				return
+			}
 			writeIncidentJSON(
 				w,
 				http.StatusConflict,
 				incidentDuplicateResponse{
-					Code:           "duplicate_incident",
-					Message:        "Matching investigation already exists",
-					Matches:        duplicate.Matches,
-					SuggestedTitle: duplicate.SuggestedTitle,
+					Code:                "duplicate_incident",
+					Message:             "Matching investigation already exists",
+					Matches:             duplicate.Matches,
+					SuggestedTitle:      duplicate.SuggestedTitle,
+					ConflictFingerprint: duplicate.Fingerprint,
 				},
 			)
 
