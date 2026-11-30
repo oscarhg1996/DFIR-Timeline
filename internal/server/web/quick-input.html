@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <title>DFIR Timeline - Quick Input</title>
+    <link rel="stylesheet" href="/assets/style.css">
+    <script src="/assets/quick-input.js" defer></script>
+</head>
+
+<body class="quick-input-window">
+    <main class="quick-input-panel">
+
+        <h2>Quick Event Input</h2>
+
+        <p id="quick-case" class="muted">
+            Connecting to investigation...
+        </p>
+
+        <form id="quick-form" autocomplete="off">
+
+            <div class="quick-date-time">
+                <div class="form-field">
+                    <label for="quick-date">Date</label>
+                    <input id="quick-date" type="date"
+                           required disabled>
+                </div>
+
+                <div class="form-field">
+                    <label for="quick-time">Time</label>
+                    <input id="quick-time" type="text"
+                           inputmode="numeric" maxlength="18"
+                           placeholder="HH:MM:SS"
+                           required disabled>
+                </div>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-zone">Source timezone</label>
+
+                <input id="quick-zone" list="quick-zones"
+                       value="UTC" maxlength="128"
+                       required disabled>
+
+                <datalist id="quick-zones">
+                    <option value="UTC">
+                    <option value="ET">
+                    <option value="EST">
+                    <option value="EDT">
+                    <option value="CT">
+                    <option value="CST">
+                    <option value="CDT">
+                    <option value="MT">
+                    <option value="MST">
+                    <option value="MDT">
+                    <option value="PT">
+                    <option value="PST">
+                    <option value="PDT">
+                    <option value="Europe/London">
+                    <option value="Europe/Paris">
+                    <option value="Asia/Kolkata">
+                    <option value="Asia/Tokyo">
+                </datalist>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-title">Event title</label>
+                <input id="quick-title" maxlength="250"
+                       required disabled>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-description">Description</label>
+                <textarea id="quick-description"
+                          rows="4" maxlength="20000"
+                          disabled></textarea>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-source">Evidence source</label>
+                <input id="quick-source"
+                       maxlength="250" disabled>
+            </div>
+
+            <label class="checkbox-field">
+                <input id="quick-hidden"
+                       type="checkbox" disabled>
+                Hide from presentation
+            </label>
+
+            <button id="quick-submit"
+                    type="submit" disabled>
+                Add Event
+            </button>
+
+        </form>
+
+        <p id="quick-status" role="status" class="muted">
+            Waiting for the main application.
+        </p>
+
+    </main>
+</body>
+</html>

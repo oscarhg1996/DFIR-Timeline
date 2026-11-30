@@ -45,6 +45,286 @@
         let view = "analyst";
         let displayZone = "UTC";
         let presentationIndex = 0;
+
+        let quickConnection = null;
+
+        const openQuickButton =
+            document.getElementById("timeline-open-quick");
+
+        const closeQuickButton =
+            document.getElementById("timeline-close-quick");
+
+        function closeQuickInput() {
+            const connection = quickConnection;
+
+            quickConnection = null;
+
+            if (!connection) return;
+
+            clearInterval(connection.timer);
+
+            try {
+                connection.channel.postMessage({
+                    type: "close"
+                });
+            } finally {
+                connection.channel.close();
+            }
+        }
+
+        function validQuickEvent(event) {
+            return event &&
+                typeof event.date === "string" &&
+                /^\d{4}-\d{2}-\d{2}$/.test(event.date) &&
+                typeof event.time === "string" &&
+                /^\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(event.time) &&
+                typeof event.timezone === "string" &&
+                event.timezone.trim().length > 0 &&
+                event.timezone.length <= 128 &&
+                typeof event.title === "string" &&
+                event.title.trim().length > 0 &&
+                Array.from(event.title).length <= 250 &&
+                typeof event.description === "string" &&
+                Array.from(event.description).length <= 20000 &&
+                typeof event.evidence_source === "string" &&
+                Array.from(event.evidence_source).length <= 250 &&
+                typeof event.hidden_from_presentation === "boolean";
+        }
+
+        function openQuickInput() {
+            if (view !== "analyst" ||
+                !identifier || !baseline ||
+                pending || blocked || dirty ||
+                timezonePending || quickConnection ||
+                metadataBlocksNavigation()) {
+                return;
+            }
+
+            if (typeof BroadcastChannel !== "function" ||
+                typeof window.crypto?.getRandomValues !== "function") {
+                message("Quick Input is unavailable in this browser.");
+                return;
+            }
+
+            const bytes = window.crypto.getRandomValues(
+                new Uint8Array(16)
+            );
+
+            const capability = Array.from(
+                bytes,
+                byte => byte.toString(16).padStart(2, "0")
+            ).join("");
+
+            const channel = new BroadcastChannel(
+                "dfir-quick-" + capability
+            );
+
+            const connection = {
+                channel,
+                identifier,
+                generation,
+                connected: false,
+                sequence: 0,
+                saving: false,
+                uncertain: false,
+                lastContact: Date.now(),
+                timer: null
+            };
+
+            quickConnection = connection;
+
+            const current = () =>
+                quickConnection === connection &&
+                identifier === connection.identifier &&
+                generation === connection.generation;
+
+            function reply(data) {
+                if (current()) channel.postMessage(data);
+            }
+
+            channel.addEventListener("message", async incoming => {
+                if (!current()) return;
+
+                const data = incoming.data;
+
+                if (!data || typeof data.type !== "string") {
+                    return;
+                }
+
+                connection.lastContact = Date.now();
+
+                if (data.type === "hello") {
+                    connection.connected = true;
+
+                    const caseTitle =
+                        document.getElementById(
+                            "incident-workspace-title"
+                        )?.textContent || identifier;
+
+                    reply({
+                        type: "ready",
+                        caseTitle,
+                        date: ui.date.value,
+                        zone: ui.zone.value || "UTC"
+                    });
+
+                    message("Quick Input connected.");
+                    return;
+                }
+
+                if (data.type === "closed") {
+                    closeQuickInput();
+                    controls();
+                    return;
+                }
+
+                if (data.type === "heartbeat") {
+                    reply({ type: "heartbeat" });
+                    return;
+                }
+
+                if (data.type !== "add" ||
+                    !connection.connected ||
+                    !Number.isSafeInteger(data.sequence) ||
+                    data.sequence !== connection.sequence + 1) {
+                    return;
+                }
+
+                connection.sequence = data.sequence;
+
+                if (view !== "analyst" ||
+                    pending || blocked || dirty ||
+                    timezonePending || connection.saving ||
+                    connection.uncertain ||
+                    metadataBlocksNavigation() ||
+                    !baseline ||
+                    !validQuickEvent(data.event)) {
+
+                    reply({
+                        type: "rejected",
+                        sequence: data.sequence,
+                        message:
+                            "Return to Analyst View and resolve " +
+                            "pending changes or invalid fields."
+                    });
+
+                    return;
+                }
+
+                const event = data.event;
+
+                const payload = {
+                    ...versionFields(),
+                    date: event.date,
+                    time: event.time,
+                    timezone: sourceTimezone(event.timezone),
+                    utc_offset: "",
+                    title: event.title.trim(),
+                    description: event.description,
+                    evidence_source: event.evidence_source.trim(),
+                    hidden_from_presentation:
+                        event.hidden_from_presentation
+                };
+
+                connection.saving = true;
+
+                try {
+                    const result = await mutate(
+                        "POST", eventPath(), payload
+                    );
+
+                    if (!current()) return;
+
+                    if (result?.type === "saved") {
+                        reply({
+                            type: "saved",
+                            sequence: data.sequence
+                        });
+                    } else if (result?.type === "rejected") {
+                        reply({
+                            type: "rejected",
+                            sequence: data.sequence,
+                            message: result.message
+                        });
+                    } else {
+                        connection.uncertain = true;
+
+                        reply({
+                            type: "uncertain",
+                            sequence: data.sequence
+                        });
+                    }
+                } catch {
+                    connection.uncertain = true;
+
+                    reply({
+                        type: "uncertain",
+                        sequence: data.sequence
+                    });
+                } finally {
+                    connection.saving = false;
+
+                    if (current()) controls();
+                }
+            });
+
+            connection.timer = setInterval(() => {
+                if (!current()) return;
+
+                const limit = connection.connected
+                    ? 120000 : 30000;
+
+                if (Date.now() - connection.lastContact > limit) {
+                    closeQuickInput();
+                    controls();
+
+                    message(
+                        "Quick Input disconnected. " +
+                        "Check whether the browser blocked the popup."
+                    );
+                    return;
+                }
+
+                reply({ type: "heartbeat" });
+            }, 3000);
+
+            try {
+                window.open(
+                    "/quick-input#" + capability,
+                    "_blank",
+                    "popup,width=420,height=650,noopener,noreferrer"
+                );
+
+                message("Connecting Quick Input...");
+                controls();
+
+            } catch {
+                closeQuickInput();
+                controls();
+                message("Unable to open Quick Input.");
+            }
+        }
+
+        openQuickButton?.addEventListener(
+            "click", openQuickInput
+        );
+
+        closeQuickButton?.addEventListener("click", () => {
+            if (pending || quickConnection?.saving) return;
+
+            if (!window.confirm(
+                "Close Quick Input? Unsaved popup input will be lost."
+            )) {
+                return;
+            }
+
+            closeQuickInput();
+            controls();
+        });
+
+        window.addEventListener?.(
+            "pagehide", closeQuickInput
+        );
         let timezonePending = false;
 
         const displayControls =
@@ -981,6 +1261,22 @@ presentation.previous.disabled =
                     presentationIndex >= events.length - 1;
             }
 
+            if (openQuickButton) {
+                openQuickButton.hidden = view !== "analyst";
+
+                openQuickButton.disabled =
+                    !available || dirty ||
+                    quickConnection !== null;
+            }
+
+            if (closeQuickButton) {
+                closeQuickButton.hidden =
+                    quickConnection === null;
+
+                closeQuickButton.disabled =
+                    pending || Boolean(quickConnection?.saving);
+            }
+
             ui.submit.disabled = !available;
             ui.cancel.disabled = pending ||
                 (blocked && !reviewed);
@@ -1030,6 +1326,7 @@ presentation.previous.disabled =
         }
 
         function reset() {
+            closeQuickInput();
             generation++;
             identifier = null;
             baseline = null;
@@ -1410,8 +1707,15 @@ presentation.previous.disabled =
 
                     if (!current()) return;
 
-                    message(error?.message || "Review your event fields.");
-                    return;
+                    const reason =
+                        error?.message || "Review your event fields.";
+
+                    message(reason);
+
+                    return {
+                        type: "rejected",
+                        message: reason
+                    };
                 }
 
                 const expectedStatus = method === "POST" ? 201 : 200;
@@ -1457,6 +1761,8 @@ presentation.previous.disabled =
                           next.events.length + " events | " +
                           next.audit_count + " audit entries."
                 );
+
+                return { type: "saved" };
 
             } catch {
                 if (current()) {
@@ -1614,7 +1920,8 @@ presentation.previous.disabled =
             reset,
             setDisplayTimezone,
             blocksNavigation: () =>
-                pending || dirty || blocked || timezonePending
+                pending || dirty || blocked ||
+                timezonePending || quickConnection !== null
         });
     }
 

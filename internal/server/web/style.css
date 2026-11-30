@@ -1008,3 +1008,230 @@ h2 {
     .presenter-dot-line::before {
     top: 27px;
 }
+
+/* Independent Quick Input */
+
+body.quick-input-window {
+    display: block;
+    min-width: 0;
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
+}
+
+.quick-input-panel {
+    width: 100%;
+    max-width: 560px;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 14px;
+}
+
+.quick-input-panel h2 {
+    margin: 0 0 8px;
+    font-size: 1.15rem;
+}
+
+.quick-input-panel .form-field {
+    margin: 8px 0;
+}
+
+.quick-input-panel label {
+    font-size: 0.85rem;
+}
+
+.quick-input-panel input:not([type="checkbox"]),
+.quick-input-panel textarea {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    font-size: 0.9rem;
+    padding: 8px;
+}
+
+.quick-input-panel textarea {
+    min-height: 70px;
+    resize: vertical;
+}
+
+.quick-date-time {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+
+.quick-input-panel button[type="submit"] {
+    width: 100%;
+    margin-top: 12px;
+}
+
+#quick-status {
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+#quick-case {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 300px) {
+    .quick-date-time {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Quick Input visual refinement */
+
+body.quick-input-window {
+    color-scheme: dark;
+    background: #111827;
+    color: #f8fafc;
+}
+
+.quick-input-panel input:not([type="checkbox"]),
+.quick-input-panel textarea {
+    background: #111827;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    box-sizing: border-box;
+}
+
+.quick-input-panel textarea {
+    display: block;
+    width: 100%;
+    min-height: 90px;
+    resize: vertical;
+}
+
+.quick-input-panel input:focus,
+.quick-input-panel textarea:focus {
+    outline: none;
+    border-color: #60a5fa;
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.15);
+}
+
+.quick-input-panel input::placeholder,
+.quick-input-panel textarea::placeholder {
+    color: #64748b;
+}
+
+.quick-input-panel input[type="checkbox"] {
+    accent-color: #2563eb;
+    width: 16px;
+    height: 16px;
+}
+
+#quick-submit {
+    display: block;
+    width: 100%;
+    min-height: 42px;
+    padding: 10px 16px;
+    border: 1px solid #3b82f6;
+    border-radius: 8px;
+    background: #2563eb;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 120ms ease;
+}
+
+#quick-submit:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+#quick-submit:active:not(:disabled) {
+    background: #1e40af;
+}
+
+#quick-submit:focus-visible {
+    outline: 2px solid #93c5fd;
+    outline-offset: 3px;
+}
+
+#quick-submit:disabled {
+    background: #334155;
+    border-color: #475569;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+
+.quick-input-window {
+    scrollbar-width: thin;
+    scrollbar-color: #475569 #111827;
+}
+
+#quick-status {
+    margin-top: 12px;
+    line-height: 1.5;
+}
+
+/* Stable Presenter layout */
+
+.timeline-presentation:not([hidden]) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    height: clamp(480px, 72vh, 850px);
+    box-sizing: border-box;
+    gap: 1rem;
+}
+
+.timeline-presentation .presentation-event {
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+}
+
+.timeline-presentation .presentation-track {
+    min-height: 100px;
+    box-sizing: border-box;
+    align-self: end;
+}
+
+.timeline-presentation .presentation-actions {
+    align-self: end;
+    justify-content: center;
+    margin: 0;
+    min-height: 48px;
+}
+
+#timeline-present-prev,
+#timeline-present-next {
+    min-width: 100px;
+}
+
+#timeline-present-fullscreen {
+    min-width: 150px;
+}
+
+.timeline-presentation:fullscreen {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    width: 100%;
+    height: 100%;
+    padding: clamp(20px, 5vw, 80px);
+    gap: 1.5rem;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+.timeline-presentation:fullscreen .presentation-event {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.timeline-presentation:fullscreen .presentation-track {
+    min-height: 110px;
+}
+
+.timeline-presentation:fullscreen .presentation-actions {
+    padding-bottom: 1rem;
+}

@@ -127,6 +127,43 @@ function harness() {
     const requests = [];
     const queued = [];
 
+    const channels = [];
+    const openedWindows = [];
+
+    class MockBroadcastChannel {
+        constructor(name) {
+            this.name = name;
+            this.messages = [];
+            this.closed = false;
+            this.listener = null;
+            channels.push(this);
+        }
+
+        addEventListener(type, listener) {
+            if (type === "message") {
+                this.listener = listener;
+            }
+        }
+
+        postMessage(data) {
+            if (this.closed) {
+                throw new Error("Channel closed");
+            }
+
+            this.messages.push(data);
+        }
+
+        async receive(data) {
+            if (!this.closed && this.listener) {
+                await this.listener({ data });
+            }
+        }
+
+        close() {
+            this.closed = true;
+        }
+    }
+
     let unauthorized = 0;
     let confirmed = true;
 
@@ -144,12 +181,20 @@ function harness() {
     };
 
     const window = {
-        confirm: () => confirmed
+        confirm: () => confirmed,
+        crypto: require("node:crypto").webcrypto,
+        open(url, target, features) {
+            openedWindows.push({ url, target, features });
+            return null;
+        }
     };
 
     vm.runInNewContext(source, {
         document,
-        window
+        window,
+        BroadcastChannel: MockBroadcastChannel,
+        setInterval: () => 1,
+        clearInterval: () => {}
     });
 
     const controller = window.createTimeline(
@@ -170,6 +215,8 @@ function harness() {
     return {
         controller,
         requests,
+        channels,
+        openedWindows,
         ui: name => element("timeline-" + name),
         queue(status, data) {
             queued.push(() => response(status, data));
@@ -1047,5 +1094,321 @@ test("Rejected color update requires timeline review", async () => {
 
     assert.ok(
         allText(h.ui("list")).includes("Marker color: Gray")
+    );
+});
+
+async function connectQuickInput(h) {
+    await h.ui("open-quick").fire("click");
+
+    assert.equal(h.channels.length, 1);
+
+    const channel = h.channels[0];
+
+    await channel.receive({ type: "hello" });
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "ready"
+    );
+
+    return channel;
+}
+
+function quickEvent(overrides = {}) {
+    return {
+        date: "2026-11-30",
+        time: "10:00:00",
+        timezone: "UTC",
+        title: "Quick Input event",
+        description: "Synthetic investigation",
+        evidence_source: "Sentinel",
+        hidden_from_presentation: false,
+        ...overrides
+    };
+}
+
+test("Quick Input opens without session credentials", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    assert.equal(h.openedWindows.length, 1);
+
+    const popup = h.openedWindows[0];
+
+    assert.match(
+        popup.url,
+        /^\/quick-input#[a-f0-9]{32}$/
+    );
+
+    assert.ok(popup.features.includes("noopener"));
+    assert.ok(popup.features.includes("noreferrer"));
+
+    assert.equal(
+        channel.name,
+        "dfir-quick-" + popup.url.split("#")[1]
+    );
+
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.controller.blocksNavigation(), true);
+});
+
+test("Quick Input saves and updates Analyst timeline", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    h.queue(201, snapshot([
+        eventRecord({ title: "Quick Input event" })
+    ], 1, HASH_B));
+
+    await channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent()
+    });
+
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests[1].method, "POST");
+
+    assert.equal(
+        h.requests[1].path,
+        "/api/incidents/" + CASE_ID + "/events"
+    );
+
+    assert.equal(
+        h.requests[1].payload.expected_version,
+        HASH_A
+    );
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "saved"
+    );
+
+    assert.ok(
+        allText(h.ui("list")).includes("Quick Input event")
+    );
+});
+
+test("Quick Input duplicate sequence cannot save twice", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    h.queue(201, snapshot([eventRecord()], 1, HASH_B));
+
+    const message = {
+        type: "add",
+        sequence: 1,
+        event: quickEvent()
+    };
+
+    await channel.receive(message);
+    await channel.receive(message);
+
+    assert.equal(h.requests.length, 2);
+});
+
+test("Quick Input rejects invalid event messages", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    await channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent({
+            title: "",
+            hidden_from_presentation: "false"
+        })
+    });
+
+    assert.equal(h.requests.length, 1);
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "rejected"
+    );
+});
+
+test("Quick Input invalid submission can be corrected", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    h.queue(400, {
+        message: "Invalid source timestamp."
+    });
+
+    await channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent({ time: "25:00:00" })
+    });
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "rejected"
+    );
+
+    h.queue(201, snapshot([eventRecord()], 1, HASH_B));
+
+    await channel.receive({
+        type: "add",
+        sequence: 2,
+        event: quickEvent()
+    });
+
+    assert.equal(h.requests.length, 3);
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "saved"
+    );
+});
+
+test("Quick Input unconfirmed save blocks another submission", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    h.fail();
+
+    await channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent()
+    });
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "uncertain"
+    );
+
+    await channel.receive({
+        type: "add",
+        sequence: 2,
+        event: quickEvent()
+    });
+
+    assert.equal(h.requests.length, 2);
+});
+
+test("Quick Input cannot overwrite an unsaved Analyst draft", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    await enterEvent(h, "Unsaved Analyst draft");
+
+    await channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent()
+    });
+
+    assert.equal(h.requests.length, 1);
+
+    assert.equal(
+        h.ui("title").value,
+        "Unsaved Analyst draft"
+    );
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "rejected"
+    );
+});
+
+test("Quick Input reset closes case communication", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    h.controller.reset();
+
+    assert.equal(channel.closed, true);
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "close"
+    );
+
+    await channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent()
+    });
+
+    assert.equal(h.requests.length, 1);
+});
+
+test("Quick Input reset ignores delayed save acknowledgement", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    const resolve = h.defer();
+
+    const saving = channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent()
+    });
+
+    h.controller.reset();
+
+    resolve(response(
+        201,
+        snapshot([eventRecord()], 1, HASH_B)
+    ));
+
+    await saving;
+
+    assert.equal(channel.closed, true);
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "close"
+    );
+
+    assert.equal(h.ui("list").children.length, 0);
+});
+
+test("Quick Input close restores investigation navigation", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    await channel.receive({ type: "closed" });
+
+    assert.equal(channel.closed, true);
+    assert.equal(h.controller.blocksNavigation(), false);
+});
+
+test("Quick Input heartbeat does not make authenticated requests", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    await channel.receive({ type: "heartbeat" });
+
+    assert.equal(h.requests.length, 1);
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "heartbeat"
     );
 });

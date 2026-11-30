@@ -374,3 +374,146 @@ func TestIncidentCatalogScriptOrder(t *testing.T) {
 		t.Fatal("incorrect script initialization order")
 	}
 }
+
+func TestQuickInputAssets(t *testing.T) {
+	tests := []struct {
+		route       string
+		file        string
+		contentType string
+	}{
+		{
+			"/quick-input",
+			"web/quick-input.html",
+			"text/html; charset=utf-8",
+		},
+		{
+			"/assets/quick-input.js",
+			"web/quick-input.js",
+			"text/javascript; charset=utf-8",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.route, func(t *testing.T) {
+			expected, err := webAssets.ReadFile(tc.file)
+
+			if err != nil || len(expected) == 0 {
+				t.Fatal("Quick Input asset unavailable")
+			}
+
+			request := httptest.NewRequest(
+				http.MethodGet, tc.route, nil,
+			)
+
+			request.Host = "127.0.0.1:12345"
+
+			response := httptest.NewRecorder()
+
+			newTestHTTPServer(
+				t, request.Host,
+			).Handler.ServeHTTP(response, request)
+
+			if response.Code != http.StatusOK {
+				t.Fatalf("unexpected status: %d", response.Code)
+			}
+
+			if !bytes.Equal(response.Body.Bytes(), expected) {
+				t.Fatal("embedded asset content mismatch")
+			}
+
+			headers := response.Header()
+
+			if headers.Get("Content-Type") != tc.contentType {
+				t.Fatal("incorrect content type")
+			}
+
+			if headers.Get("Cache-Control") != "no-store" ||
+				headers.Get("X-Content-Type-Options") != "nosniff" ||
+				headers.Get("Referrer-Policy") != "no-referrer" ||
+				headers.Get("X-Frame-Options") != "DENY" ||
+				headers.Get("Cross-Origin-Resource-Policy") != "same-origin" {
+				t.Fatal("missing security headers")
+			}
+
+			if !strings.Contains(
+				headers.Get("Content-Security-Policy"),
+				"default-src 'none'",
+			) {
+				t.Fatal("missing restrictive CSP")
+			}
+
+			if headers.Get("Access-Control-Allow-Origin") != "" {
+				t.Fatal("unexpected cross-origin permission")
+			}
+		})
+	}
+}
+
+func TestQuickInputRouteRestrictions(t *testing.T) {
+	tests := []struct {
+		method string
+		route  string
+		status int
+	}{
+		{"POST", "/quick-input", 405},
+		{"PUT", "/quick-input", 405},
+		{"DELETE", "/quick-input", 405},
+		{"POST", "/assets/quick-input.js", 405},
+		{"GET", "/web/quick-input.html", 404},
+		{"GET", "/web/quick-input.js", 404},
+		{"GET", "/assets/quick-input.js.bak", 404},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.method+" "+tc.route, func(t *testing.T) {
+			request := httptest.NewRequest(
+				tc.method, tc.route, nil,
+			)
+
+			request.Host = "127.0.0.1:12345"
+
+			response := httptest.NewRecorder()
+
+			newTestHTTPServer(
+				t, request.Host,
+			).Handler.ServeHTTP(response, request)
+
+			if response.Code != tc.status {
+				t.Fatalf(
+					"status = %d; expected %d",
+					response.Code, tc.status,
+				)
+			}
+		})
+	}
+}
+
+func TestQuickInputDoesNotLoadMainAuthenticationController(t *testing.T) {
+	html, err := webAssets.ReadFile("web/quick-input.html")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(string(html), "/assets/app.js") {
+		t.Fatal("Quick Input loads main authentication controller")
+	}
+
+	script, err := webAssets.ReadFile("web/quick-input.js")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, forbidden := range []string{
+		"sessionStorage",
+		"localStorage",
+		"Authorization",
+		"session_token",
+		"fetch(",
+	} {
+		if strings.Contains(string(script), forbidden) {
+			t.Fatalf("unexpected credential or API access: %s", forbidden)
+		}
+	}
+}
