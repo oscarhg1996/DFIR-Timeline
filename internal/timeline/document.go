@@ -256,6 +256,10 @@ func (d Document) Edit(
 		return Document{}, err
 	}
 
+	if input.PresentationColor == nil {
+		after.PresentationColor = before.PresentationColor
+	}
+
 	after.ID = before.ID
 	after.CreatedAt = before.CreatedAt
 	after.CreatedBy = before.CreatedBy
@@ -264,6 +268,7 @@ func (d Document) Edit(
 		after.Description == before.Description &&
 		after.EvidenceSource == before.EvidenceSource &&
 		after.HiddenFromPresentation == before.HiddenFromPresentation &&
+		after.PresentationColor == before.PresentationColor &&
 		after.Timestamp == before.Timestamp {
 		return d.clone(), nil
 	}

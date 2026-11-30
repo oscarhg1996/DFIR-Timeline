@@ -45,6 +45,104 @@
         let displayZone = "UTC";
         let presentationIndex = 0;
 
+        const palette = Object.freeze({
+            gray: "Gray",
+            blue: "Blue",
+            green: "Green",
+            yellow: "Yellow",
+            orange: "Orange",
+            red: "Red",
+            purple: "Purple",
+            pink: "Pink"
+        });
+
+        function eventColor(event) {
+            return Object.hasOwn(
+                palette, event.presentation_color || ""
+            ) ? event.presentation_color : "gray";
+        }
+
+        function colorClass(event) {
+            return "marker-" + eventColor(event);
+        }
+
+        function createColorPalette(event) {
+            const section = document.createElement("div");
+            section.classList.add("event-color-controls");
+
+            const label = document.createElement("p");
+
+            label.textContent =
+                "Marker color: " + palette[eventColor(event)];
+
+            section.append(label);
+
+            const buttons = document.createElement("div");
+            buttons.classList.add("event-color-palette");
+
+            for (const [color, name] of Object.entries(palette)) {
+                const button = document.createElement("button");
+
+                button.type = "button";
+
+                button.classList.add(
+                    "event-color-button", "marker-" + color
+                );
+
+                button.title = name;
+
+                button.setAttribute?.("aria-label", name);
+
+                const active = eventColor(event) === color;
+
+                button.setAttribute?.(
+                    "aria-pressed", String(active)
+                );
+
+                button.textContent = active ? "\u2713" : "";
+
+                button.addEventListener("click", () =>
+                    changeColor(event, color)
+                );
+
+                buttons.append(button);
+            }
+
+            section.append(buttons);
+
+            return section;
+        }
+
+        function changeColor(event, color) {
+            if (view !== "analyst" ||
+                pending || blocked || dirty ||
+                metadataBlocksNavigation() ||
+                !baseline?.events.includes(event) ||
+                !Object.hasOwn(palette, color) ||
+                eventColor(event) === color) {
+                return;
+            }
+
+            return mutate(
+                "PUT",
+                eventPath() + "/" + event.event_id,
+                {
+                    ...versionFields(),
+                    event_revision: String(event.revision),
+                    date: event.timestamp.date,
+                    time: event.timestamp.time,
+                    timezone: event.timestamp.timezone,
+                    utc_offset: "",
+                    title: event.title,
+                    description: event.description,
+                    evidence_source: event.evidence_source,
+                    hidden_from_presentation:
+                        event.hidden_from_presentation,
+                    presentation_color: color
+                }
+            );
+        }
+
         const views = Object.fromEntries(
             [
                 "input", "analyst", "presenter",
@@ -72,6 +170,121 @@
 
         const recordedHeading =
             document.getElementById("timeline-recorded-heading");
+
+        const filters = {
+            section: document.getElementById("timeline-filter-controls"),
+            search: document.getElementById("timeline-search"),
+            visibility: document.getElementById("timeline-visibility-filter"),
+            clear: document.getElementById("timeline-filter-clear"),
+            count: document.getElementById("timeline-filter-count")
+        };
+
+        const fullscreenButton =
+            document.getElementById("timeline-present-fullscreen");
+
+        function filteredEvents() {
+            const events = baseline?.events || [];
+            const query = filters.search.value.trim().toLowerCase();
+            const visibility = filters.visibility.value;
+
+            return events.filter(event => {
+                if (visibility === "hidden" &&
+                    !event.hidden_from_presentation) {
+                    return false;
+                }
+
+                if (visibility === "visible" &&
+                    event.hidden_from_presentation) {
+                    return false;
+                }
+
+                if (!query) return true;
+
+                return [
+                    event.title,
+                    event.description,
+                    event.evidence_source
+                ].some(value =>
+                    value.toLowerCase().includes(query)
+                );
+            });
+        }
+
+        function clearFilters() {
+            filters.search.value = "";
+            filters.visibility.value = "all";
+            filters.count.textContent = "";
+        }
+
+        function refreshFilters() {
+            if (view === "analyst") {
+                render();
+            }
+        }
+
+        filters.search.addEventListener("input", refreshFilters);
+
+        filters.visibility.addEventListener(
+            "change", refreshFilters
+        );
+
+        filters.clear.addEventListener("click", () => {
+            clearFilters();
+            refreshFilters();
+        });
+
+        function synchronizeFullscreen() {
+            fullscreenButton.textContent =
+                document.fullscreenElement === presentation.section
+                    ? "Exit Fullscreen"
+                    : "Fullscreen";
+
+            fullscreenButton.disabled =
+                typeof presentation.section.requestFullscreen !== "function";
+        }
+
+        async function leaveFullscreen() {
+            if (document.fullscreenElement === presentation.section &&
+                typeof document.exitFullscreen === "function") {
+                try {
+                    await document.exitFullscreen();
+                } catch {
+                    // Browser controls remain available to exit fullscreen.
+                }
+            }
+        }
+
+        async function toggleFullscreen() {
+            if (view !== "presenter" || pending) return;
+
+            try {
+                if (document.fullscreenElement === presentation.section) {
+                    await leaveFullscreen();
+                } else if (
+                    typeof presentation.section.requestFullscreen === "function"
+                ) {
+                    await presentation.section.requestFullscreen();
+
+                    if (view !== "presenter" || !identifier) {
+                        await leaveFullscreen();
+                    }
+                }
+            } catch {
+                message("Fullscreen is unavailable in this browser.");
+            }
+
+            synchronizeFullscreen();
+        }
+
+        fullscreenButton.addEventListener(
+            "click", toggleFullscreen
+        );
+
+        document.addEventListener?.(
+            "fullscreenchange", synchronizeFullscreen
+        );
+
+        synchronizeFullscreen();
 
         function formatDisplayTime(utc) {
             if (displayZone === "UTC") {
@@ -173,38 +386,90 @@
             presentation.time.textContent =
                 formatDisplayTime(event.timestamp.utc);
 
+            for (const color of Object.keys(palette)) {
+                presentation.time.classList.remove(
+                    "marker-" + color
+                );
+            }
+
+            presentation.time.classList.add(colorClass(event));
+
             presentation.title.textContent = event.title;
             presentation.description.textContent = event.description;
             presentation.source.textContent = event.evidence_source;
 
-            // Keep the navigation track bounded for large timelines.
-            const start = Math.max(0, presentationIndex - 3);
-            const end = Math.min(events.length, presentationIndex + 4);
+            const track = document.createElement("div");
+            track.classList.add("presenter-dot-line");
 
-            for (let i = start; i < end; i++) {
-                const button = document.createElement("button");
+            let activeMarker = null;
 
-                button.type = "button";
-                button.classList.add("secondary-button");
-                button.textContent =
-                    (i + 1) + ". " + events[i].title;
+            for (let i = 0; i < events.length; i++) {
+                const record = events[i];
 
-                button.setAttribute?.(
+                const marker = document.createElement("button");
+
+                marker.type = "button";
+
+                marker.classList.add(
+                    "presenter-marker", colorClass(record)
+                );
+
+                marker.title =
+                    formatDisplayTime(record.timestamp.utc) +
+                    " - " + record.title;
+
+                marker.setAttribute?.(
+                    "aria-label",
+                    "Event " + (i + 1) + ": " + record.title
+                );
+
+                marker.setAttribute?.(
                     "aria-current",
                     String(i === presentationIndex)
                 );
 
-                button.addEventListener("click", () => {
+                const dot = document.createElement("span");
+                dot.classList.add("presenter-marker-dot");
+
+                const label = document.createElement("span");
+                label.classList.add("presenter-marker-time");
+
+                const formatted =
+                    formatDisplayTime(record.timestamp.utc);
+
+                const match = formatted.match(
+                    /(?:T| )(\d{2}:\d{2}:\d{2})/
+                );
+
+                label.textContent = match
+                    ? match[1]
+                    : String(i + 1);
+
+                marker.append(dot, label);
+
+                marker.addEventListener("click", () => {
                     if (view !== "presenter" || pending) return;
 
                     presentationIndex = i;
                     renderPresentation();
                 });
 
-                presentation.track.append(button);
+                if (i === presentationIndex) {
+                    activeMarker = marker;
+                }
+
+                track.append(marker);
             }
 
-            presentation.previous.disabled =
+            presentation.track.append(track);
+
+            activeMarker?.scrollIntoView?.({
+                block: "nearest",
+                inline: "center",
+                behavior: "instant"
+            });
+
+presentation.previous.disabled =
                 pending || presentationIndex === 0;
 
             presentation.next.disabled =
@@ -221,6 +486,16 @@
 
             const presenter = view === "presenter";
             const analyst = view === "analyst";
+
+            filters.section.hidden = !analyst;
+
+            if (!analyst) {
+                filters.count.textContent = "";
+            }
+
+            if (!presenter) {
+                void leaveFullscreen();
+            }
 
             ui.form.hidden = presenter;
             ui.mode.hidden = presenter;
@@ -311,6 +586,25 @@
         );
 
         presentation.section.addEventListener("keydown", event => {
+            if (view !== "presenter" || pending || !baseline) {
+                return;
+            }
+
+            if (event.key === "Home") {
+                event.preventDefault();
+                presentationIndex = 0;
+                renderPresentation();
+                return;
+            }
+
+            if (event.key === "End") {
+                event.preventDefault();
+                presentationIndex = Math.max(
+                    0, visibleEvents().length - 1
+                );
+                renderPresentation();
+                return;
+            }
             if (event.key === "ArrowLeft") {
                 event.preventDefault();
                 movePresentation(-1);
@@ -413,6 +707,7 @@
                     ["description", "Description"],
                     ["evidence_source", "Evidence source"],
                     ["hidden_from_presentation", "Presentation visibility"],
+                    ["presentation_color", "Presentation marker color"],
                     ["timestamp", "Source timestamp"]
                 ];
 
@@ -429,8 +724,13 @@
                 }
 
                 for (const [key, label] of fields) {
-                    const before = display(entry.before[key]);
-                    const after = display(entry.after[key]);
+                    const before = key === "presentation_color"
+                        ? palette[eventColor(entry.before)]
+                        : display(entry.before[key]);
+
+                    const after = key === "presentation_color"
+                        ? palette[eventColor(entry.after)]
+                        : display(entry.after[key]);
 
                     if (before === after) continue;
 
@@ -658,6 +958,8 @@
             reviewed = false;
 
             clearForm(false);
+            clearFilters();
+            void leaveFullscreen();
 
             view = "analyst";
             displayZone = "UTC";
@@ -698,6 +1000,10 @@
                     !event.title.trim() ||
                     typeof event.description !== "string" ||
                     typeof event.evidence_source !== "string" ||
+                    (event.presentation_color !== undefined &&
+                     event.presentation_color !== "" &&
+                     (typeof event.presentation_color !== "string" ||
+                      !Object.hasOwn(palette, event.presentation_color))) ||
                     typeof event.hidden_from_presentation !== "boolean" ||
                     typeof event.timestamp?.date !== "string" ||
                     typeof event.timestamp?.time !== "string" ||
@@ -829,7 +1135,13 @@
                 return;
             }
 
-            for (const event of baseline.events) {
+            const matching = filteredEvents();
+
+            filters.count.textContent =
+                "Showing " + matching.length +
+                " of " + baseline.events.length + " events.";
+
+            for (const event of matching) {
                 const item = document.createElement("li");
                 item.classList.add("incident-entry");
 
@@ -900,7 +1212,8 @@
 
                 item.append(
                     title, utc, source, description,
-                    metadata, visibilityLabel, edit, remove
+                    metadata, createColorPalette(event),
+                    visibilityLabel, edit, remove
                 );
 
                 ui.list.append(item);
@@ -960,7 +1273,9 @@
                 render();
 
                 message(
-                    baseline.events.length + " events | " +
+                    view === "presenter"
+                        ? visibleEvents().length + " presentation events."
+                        : baseline.events.length + " events | " +
                     baseline.audit_count + " audit entries." +
                     (blocked
                         ? " Review stored events, then cancel the old submission."
@@ -970,6 +1285,7 @@
             } catch {
                 if (current()) {
                     baseline = null;
+                    filters.count.textContent = "";
                     clearPresentation();
                     ui.list.replaceChildren();
                     message(

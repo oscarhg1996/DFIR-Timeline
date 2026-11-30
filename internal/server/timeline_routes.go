@@ -20,18 +20,19 @@ var timelineIDPattern = regexp.MustCompile(
 )
 
 type timelineEventRequest struct {
-	ExpectedRevision       string `json:"expected_revision"`
-	ExpectedVersion        string `json:"expected_version"`
-	EventRevision          string `json:"event_revision"`
-	Date                   string `json:"date"`
-	Time                   string `json:"time"`
-	Timezone               string `json:"timezone"`
-	UTCOffset              string `json:"utc_offset"`
-	Title                  string `json:"title"`
-	Description            string `json:"description"`
-	EvidenceSource         string `json:"evidence_source"`
-	HiddenFromPresentation *bool  `json:"hidden_from_presentation"`
-	ConfirmDelete          bool   `json:"confirm_delete"`
+	PresentationColor      *string `json:"presentation_color"`
+	ExpectedRevision       string  `json:"expected_revision"`
+	ExpectedVersion        string  `json:"expected_version"`
+	EventRevision          string  `json:"event_revision"`
+	Date                   string  `json:"date"`
+	Time                   string  `json:"time"`
+	Timezone               string  `json:"timezone"`
+	UTCOffset              string  `json:"utc_offset"`
+	Title                  string  `json:"title"`
+	Description            string  `json:"description"`
+	EvidenceSource         string  `json:"evidence_source"`
+	HiddenFromPresentation *bool   `json:"hidden_from_presentation"`
+	ConfirmDelete          bool    `json:"confirm_delete"`
 }
 
 type timelineResponse struct {
@@ -247,6 +248,7 @@ func registerTimelineRoutes(
 				"utc_offset", "title", "description",
 				"evidence_source",
 				"hidden_from_presentation",
+				"presentation_color",
 			)
 		}
 
@@ -322,6 +324,7 @@ func registerTimelineRoutes(
 		}
 
 		input := timeline.EventInput{
+			PresentationColor: request.PresentationColor,
 			Timestamp: timeline.TimestampInput{
 				Date:      request.Date,
 				Time:      request.Time,

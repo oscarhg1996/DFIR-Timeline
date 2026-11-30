@@ -785,3 +785,267 @@ test("Selected display timezone preserves original source timestamp", async () =
     assert.ok(text.includes("Original: 2026-11-30 10:00 UTC"));
     assert.equal(h.requests.length, 1);
 });
+
+function filterTestEvents() {
+    return [
+        eventRecord({
+            title: "Phishing email",
+            description: "Suspicious attachment",
+            evidence_source: "Email gateway"
+        }),
+        eventRecord({
+            event_id: "00000000-0000-4000-8000-000000000003",
+            title: "Authentication",
+            description: "Unusual login",
+            evidence_source: "Sentinel",
+            hidden_from_presentation: true
+        })
+    ];
+}
+
+test("Analyst search matches event fields", async () => {
+    const h = harness();
+
+    await open(h, snapshot(filterTestEvents(), 2, HASH_A));
+
+    for (const query of [
+        "authentication",
+        "UNUSUAL LOGIN",
+        "Sentinel"
+    ]) {
+        h.ui("search").value = query;
+
+        await h.ui("search").fire("input");
+
+        assert.equal(h.ui("list").children.length, 1);
+        assert.ok(
+            allText(h.ui("list")).includes("Authentication")
+        );
+
+        assert.equal(
+            h.ui("filter-count").textContent,
+            "Showing 1 of 2 events."
+        );
+    }
+
+    assert.equal(h.requests.length, 1);
+});
+
+test("Analyst visibility filters do not modify events", async () => {
+    const h = harness();
+
+    await open(h, snapshot(filterTestEvents(), 2, HASH_A));
+
+    h.ui("visibility-filter").value = "hidden";
+    await h.ui("visibility-filter").fire("change");
+
+    assert.equal(h.ui("list").children.length, 1);
+    assert.ok(
+        allText(h.ui("list")).includes("Authentication")
+    );
+
+    h.ui("visibility-filter").value = "visible";
+    await h.ui("visibility-filter").fire("change");
+
+    assert.equal(h.ui("list").children.length, 1);
+    assert.ok(
+        allText(h.ui("list")).includes("Phishing email")
+    );
+
+    assert.equal(h.requests.length, 1);
+});
+
+test("Analyst filters combine and clear without persistence", async () => {
+    const h = harness();
+
+    await open(h, snapshot(filterTestEvents(), 2, HASH_A));
+
+    h.ui("search").value = "Sentinel";
+    await h.ui("search").fire("input");
+
+    h.ui("visibility-filter").value = "visible";
+    await h.ui("visibility-filter").fire("change");
+
+    assert.equal(h.ui("list").children.length, 0);
+
+    await h.ui("filter-clear").fire("click");
+
+    assert.equal(h.ui("search").value, "");
+    assert.equal(h.ui("visibility-filter").value, "all");
+    assert.equal(h.ui("list").children.length, 2);
+    assert.equal(h.requests.length, 1);
+});
+
+test("Analyst search does not restrict Presenter events", async () => {
+    const h = harness();
+
+    const current = snapshot(
+        filterTestEvents(), 2, HASH_A
+    );
+
+    await open(h, current);
+
+    h.ui("search").value = "Sentinel";
+    await h.ui("search").fire("input");
+
+    h.queue(200, current);
+
+    await h.ui("view-presenter").fire("click");
+
+    assert.equal(
+        h.ui("present-title").textContent,
+        "Phishing email"
+    );
+
+    assert.equal(h.ui("filter-controls").hidden, true);
+    assert.equal(h.ui("present-count").textContent, "Event 1 of 1");
+});
+
+test("Workspace reset clears Analyst filters", async () => {
+    const h = harness();
+
+    await open(h, snapshot(filterTestEvents(), 2, HASH_A));
+
+    h.ui("search").value = "Sentinel";
+    h.ui("visibility-filter").value = "hidden";
+
+    h.controller.reset();
+
+    assert.equal(h.ui("search").value, "");
+    assert.equal(h.ui("visibility-filter").value, "all");
+    assert.equal(h.ui("filter-count").textContent, "");
+});
+
+test("Analyst marker color saves immediately", async () => {
+    const h = harness();
+    const original = eventRecord();
+
+    await open(h, snapshot([original], 1, HASH_A));
+
+    const red = h.ui("list")
+        .querySelectorAll("button")
+        .find(button => button.title === "Red");
+
+    assert.ok(red);
+
+    h.queue(200, snapshot([
+        eventRecord({
+            revision: 2,
+            presentation_color: "red"
+        })
+    ], 2, HASH_B));
+
+    await red.fire("click");
+
+    const request = h.requests[1];
+
+    assert.equal(request.method, "PUT");
+    assert.equal(request.payload.presentation_color, "red");
+    assert.equal(request.payload.expected_version, HASH_A);
+    assert.equal(request.payload.event_revision, "1");
+    assert.equal(request.payload.time, original.timestamp.time);
+    assert.equal(request.payload.timezone, original.timestamp.timezone);
+    assert.equal(request.payload.title, original.title);
+
+    assert.ok(
+        allText(h.ui("list")).includes("Marker color: Red")
+    );
+});
+
+test("Existing events display default gray color", async () => {
+    const h = harness();
+
+    await open(h, snapshot([eventRecord()], 1, HASH_A));
+
+    assert.ok(
+        allText(h.ui("list")).includes("Marker color: Gray")
+    );
+
+    assert.equal(h.requests.length, 1);
+});
+
+test("Presenter dot markers exclude hidden events", async () => {
+    const h = harness();
+
+    const events = [
+        eventRecord({
+            title: "First visible event",
+            presentation_color: "blue"
+        }),
+        eventRecord({
+            event_id: "00000000-0000-4000-8000-000000000003",
+            title: "Hidden event",
+            presentation_color: "red",
+            hidden_from_presentation: true
+        }),
+        eventRecord({
+            event_id: "00000000-0000-4000-8000-000000000004",
+            title: "Second visible event",
+            presentation_color: "green"
+        })
+    ];
+
+    const current = snapshot(events, 3, HASH_A);
+
+    await open(h, current);
+    h.queue(200, current);
+
+    await h.ui("view-presenter").fire("click");
+
+    const markers = h.ui("present-track")
+        .querySelectorAll("button");
+
+    assert.equal(markers.length, 2);
+
+    assert.ok(markers[0].title.includes("First visible event"));
+    assert.ok(markers[1].title.includes("Second visible event"));
+
+    await h.ui("present-next").fire("click");
+
+    assert.equal(
+        h.ui("present-title").textContent,
+        "Second visible event"
+    );
+
+    assert.equal(
+        h.ui("present-count").textContent,
+        "Event 2 of 2"
+    );
+
+    assert.equal(h.ui("present-next").disabled, true);
+});
+
+test("Unexpected marker color rejects timeline response", async () => {
+    const h = harness();
+
+    await open(h, snapshot([
+        eventRecord({
+            presentation_color: "invalid-color"
+        })
+    ], 1, HASH_A));
+
+    assert.equal(h.ui("list").children.length, 0);
+    assert.equal(h.ui("submit").disabled, true);
+});
+
+test("Rejected color update requires timeline review", async () => {
+    const h = harness();
+
+    await open(h, snapshot([eventRecord()], 1, HASH_A));
+
+    const blue = h.ui("list")
+        .querySelectorAll("button")
+        .find(button => button.title === "Blue");
+
+    h.queue(409, {
+        code: "timeline_conflict"
+    });
+
+    await blue.fire("click");
+
+    assert.equal(h.controller.blocksNavigation(), true);
+
+    assert.ok(
+        allText(h.ui("list")).includes("Marker color: Gray")
+    );
+});

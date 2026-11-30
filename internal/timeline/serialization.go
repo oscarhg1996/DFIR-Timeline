@@ -20,6 +20,9 @@ func validUTC(value time.Time) bool {
 }
 
 func (e Event) Validate() error {
+	if !ValidPresentationColor(e.PresentationColor) {
+		return ErrInvalidEventText
+	}
 	if !idPattern.MatchString(e.ID) ||
 		e.Revision == 0 ||
 		!validInvestigator(e.CreatedBy) ||

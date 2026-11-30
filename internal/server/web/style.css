@@ -784,3 +784,227 @@ h2 {
 #timeline-list .checkbox-field {
     margin: 0.75rem 0 0;
 }
+
+/* Analyst filters and fullscreen */
+
+.timeline-filter-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--background);
+}
+
+.timeline-filter-controls .form-field {
+    margin-bottom: 0;
+}
+
+.timeline-filter-controls select {
+    width: 100%;
+    padding: 0.75rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    font: inherit;
+}
+
+#timeline-filter-count {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.presentation-actions {
+    flex-wrap: wrap;
+}
+
+.timeline-presentation:fullscreen {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: clamp(1rem, 4vw, 4rem);
+    background: var(--background);
+    color: var(--text);
+    overflow: auto;
+}
+
+.timeline-presentation:fullscreen .presentation-event {
+    min-height: 35vh;
+    flex-shrink: 0;
+}
+
+.timeline-presentation:fullscreen
+    #timeline-present-title {
+    font-size: clamp(1.5rem, 3vw, 3rem);
+}
+
+.timeline-presentation:fullscreen
+    #timeline-present-time {
+    font-size: clamp(1rem, 2vw, 1.75rem);
+}
+
+.timeline-presentation:fullscreen
+    #timeline-present-description {
+    font-size: clamp(1rem, 1.5vw, 1.4rem);
+}
+
+@media (max-width: 760px) {
+    .timeline-filter-controls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Presenter dot timeline */
+
+.marker-gray   { --marker-color: #94a3b8; }
+.marker-blue   { --marker-color: #60a5fa; }
+.marker-green  { --marker-color: #22c55e; }
+.marker-yellow { --marker-color: #facc15; }
+.marker-orange { --marker-color: #f97316; }
+.marker-red    { --marker-color: #ef4444; }
+.marker-purple { --marker-color: #a78bfa; }
+.marker-pink   { --marker-color: #ec4899; }
+
+.event-color-controls {
+    margin: 0.75rem 0;
+}
+
+.event-color-controls p {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.event-color-palette {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+#timeline-list .event-color-button {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: var(--marker-color);
+    color: #0f172a;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.event-color-button[aria-pressed="true"] {
+    outline: 2px solid var(--text);
+    outline-offset: 3px;
+}
+
+.event-color-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.event-color-button:focus-visible,
+.presenter-marker:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 4px;
+}
+
+#timeline-present-time {
+    color: var(--marker-color, var(--accent));
+}
+
+.presentation-event {
+    background: transparent;
+    border: none;
+}
+
+.presentation-track {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    padding: 1rem 0;
+}
+
+.presenter-dot-line {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    min-width: 100%;
+    width: max-content;
+    padding: 0.5rem 0;
+}
+
+.presenter-dot-line::before {
+    content: "";
+    position: absolute;
+    left: 52px;
+    right: 52px;
+    top: 25px;
+    height: 2px;
+    background: #64748b;
+}
+
+.presentation-track .presenter-marker {
+    flex: 1 0 104px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    padding: 10px 4px;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+}
+
+.presenter-marker-dot {
+    display: block;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--background);
+    border-radius: 50%;
+    background: var(--marker-color);
+    box-sizing: border-box;
+}
+
+.presentation-track
+    .presenter-marker[aria-current="true"] {
+    background: transparent;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.presenter-marker[aria-current="true"]
+    .presenter-marker-dot {
+    outline: 2px solid var(--marker-color);
+    outline-offset: 4px;
+    transform: scale(1.25);
+}
+
+.presenter-marker-time {
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.presentation-actions {
+    margin-top: 1rem;
+}
+
+.timeline-presentation:fullscreen
+    .presenter-marker-dot {
+    width: 20px;
+    height: 20px;
+}
+
+.timeline-presentation:fullscreen
+    .presenter-dot-line::before {
+    top: 27px;
+}

@@ -28,7 +28,18 @@ var (
 	)
 )
 
+func ValidPresentationColor(value string) bool {
+	switch value {
+	case "", "gray", "blue", "green", "yellow",
+		"orange", "red", "purple", "pink":
+		return true
+	default:
+		return false
+	}
+}
+
 type EventInput struct {
+	PresentationColor      *string        `json:"presentation_color,omitempty"`
 	Timestamp              TimestampInput `json:"timestamp"`
 	Title                  string         `json:"title"`
 	Description            string         `json:"description"`
@@ -37,6 +48,7 @@ type EventInput struct {
 }
 
 type Event struct {
+	PresentationColor      string               `json:"presentation_color,omitempty"`
 	ID                     string               `json:"event_id"`
 	Revision               uint64               `json:"revision"`
 	Timestamp              SourceTimestamp      `json:"timestamp"`
@@ -131,6 +143,20 @@ func newEvent(
 		return Event{}, ErrInvalidEventText
 	}
 
+	color := ""
+
+	if input.PresentationColor != nil {
+		color = *input.PresentationColor
+
+		if !ValidPresentationColor(color) {
+			return Event{}, ErrInvalidEventText
+		}
+
+		if color == "gray" {
+			color = ""
+		}
+	}
+
 	var timestamp SourceTimestamp
 
 	if preserved != nil {
@@ -157,6 +183,7 @@ func newEvent(
 		Description:            input.Description,
 		EvidenceSource:         strings.TrimSpace(input.EvidenceSource),
 		HiddenFromPresentation: input.HiddenFromPresentation,
+		PresentationColor:      color,
 		CreatedBy:              investigator,
 		UpdatedBy:              investigator,
 		CreatedAt:              now.UTC(),
