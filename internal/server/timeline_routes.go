@@ -20,19 +20,20 @@ var timelineIDPattern = regexp.MustCompile(
 )
 
 type timelineEventRequest struct {
-	PresentationColor      *string `json:"presentation_color"`
-	ExpectedRevision       string  `json:"expected_revision"`
-	ExpectedVersion        string  `json:"expected_version"`
-	EventRevision          string  `json:"event_revision"`
-	Date                   string  `json:"date"`
-	Time                   string  `json:"time"`
-	Timezone               string  `json:"timezone"`
-	UTCOffset              string  `json:"utc_offset"`
-	Title                  string  `json:"title"`
-	Description            string  `json:"description"`
-	EvidenceSource         string  `json:"evidence_source"`
-	HiddenFromPresentation *bool   `json:"hidden_from_presentation"`
-	ConfirmDelete          bool    `json:"confirm_delete"`
+	RetainedAttachmentIDs  []string `json:"retained_attachment_ids"`
+	PresentationColor      *string  `json:"presentation_color"`
+	ExpectedRevision       string   `json:"expected_revision"`
+	ExpectedVersion        string   `json:"expected_version"`
+	EventRevision          string   `json:"event_revision"`
+	Date                   string   `json:"date"`
+	Time                   string   `json:"time"`
+	Timezone               string   `json:"timezone"`
+	UTCOffset              string   `json:"utc_offset"`
+	Title                  string   `json:"title"`
+	Description            string   `json:"description"`
+	EvidenceSource         string   `json:"evidence_source"`
+	HiddenFromPresentation *bool    `json:"hidden_from_presentation"`
+	ConfirmDelete          bool     `json:"confirm_delete"`
 }
 
 type timelineResponse struct {
@@ -114,6 +115,22 @@ func writeTimelineError(
 		code = "invalid_event"
 		message = "Review the event fields and source timestamp."
 
+	case errors.Is(err, timeline.ErrInvalidAttachment):
+		status = http.StatusBadRequest
+		code = "invalid_attachment"
+		message = "Review the selected evidence attachments."
+
+	case errors.Is(err, incident.ErrEvidenceTooLarge),
+		errors.Is(err, incident.ErrEvidenceBatchTooLarge):
+		status = http.StatusRequestEntityTooLarge
+		code = "evidence_too_large"
+		message = "Evidence exceeds the permitted upload size."
+
+	case errors.Is(err, incident.ErrEvidenceWriteFailed),
+		errors.Is(err, incident.ErrEvidenceDirectoryInvalid):
+		code = "evidence_unavailable"
+		message = "Evidence storage could not be completed."
+
 	case errors.Is(err, timeline.ErrConfirmationRequired):
 		status = http.StatusBadRequest
 		code = "confirmation_required"
@@ -163,6 +180,8 @@ func registerTimelineRoutes(
 	profileStore *profile.Store,
 	expectedOrigin string,
 ) {
+
+	evidenceUploadGate := make(chan struct{}, 1)
 	protect := func(handler http.HandlerFunc) http.Handler {
 		return requirePassiveSession(manager, handler)
 	}
@@ -253,11 +272,62 @@ func registerTimelineRoutes(
 		}
 
 		var request timelineEventRequest
+		var uploads []incident.EvidenceUpload
 
-		if !decodeIncidentRequest(
-			w, r, &request, allowed...,
-		) {
-			return
+		multipartRequest := isTimelineMultipart(r)
+
+		if multipartRequest {
+			if r.Method == http.MethodDelete {
+				writeIncidentError(
+					w, http.StatusUnsupportedMediaType,
+					"unsupported_media_type",
+					"Event deletion requires application/json.",
+				)
+				return
+			}
+
+			select {
+			case evidenceUploadGate <- struct{}{}:
+				defer func() { <-evidenceUploadGate }()
+			default:
+				writeIncidentError(
+					w, http.StatusTooManyRequests,
+					"evidence_upload_busy",
+					"Another evidence upload is in progress.",
+				)
+				return
+			}
+
+			if r.Method == http.MethodPut {
+				allowed = append(
+					allowed, "retained_attachment_ids",
+				)
+			}
+
+			var cleanup func()
+			var ok bool
+
+			uploads, cleanup, ok =
+				decodeTimelineEvidenceRequest(
+					w, r, &request, allowed,
+				)
+
+			if !ok {
+				return
+			}
+
+			defer cleanup()
+
+			if err := r.Context().Err(); err != nil {
+				writeEvidenceRequestError(w, err)
+				return
+			}
+		} else {
+			if !decodeIncidentRequest(
+				w, r, &request, allowed...,
+			) {
+				return
+			}
 		}
 
 		revision, valid := parseTimelineRevision(
@@ -347,20 +417,39 @@ func registerTimelineRoutes(
 
 		switch r.Method {
 		case http.MethodPost:
-			result, err = store.AddEventByID(
-				identifier, revision,
-				request.ExpectedVersion,
-				input, investigator,
-			)
+			if multipartRequest {
+				result, err = store.AddEventWithEvidenceByID(
+					identifier, revision,
+					request.ExpectedVersion,
+					input, uploads, investigator,
+				)
+			} else {
+				result, err = store.AddEventByID(
+					identifier, revision,
+					request.ExpectedVersion,
+					input, investigator,
+				)
+			}
+
 			status = http.StatusCreated
 
 		case http.MethodPut:
-			result, err = store.EditEventByID(
-				identifier, revision,
-				request.ExpectedVersion,
-				eventID, eventRevision,
-				input, investigator,
-			)
+			if multipartRequest {
+				result, err = store.EditEventWithEvidenceByID(
+					identifier, revision,
+					request.ExpectedVersion,
+					eventID, eventRevision,
+					input, request.RetainedAttachmentIDs,
+					uploads, investigator,
+				)
+			} else {
+				result, err = store.EditEventByID(
+					identifier, revision,
+					request.ExpectedVersion,
+					eventID, eventRevision,
+					input, investigator,
+				)
+			}
 
 		case http.MethodDelete:
 			result, err = store.DeleteEventByID(
