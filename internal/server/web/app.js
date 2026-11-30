@@ -668,8 +668,15 @@
         };
 
         if (data !== undefined) {
-            headers["Content-Type"] = "application/json";
-            options.body = JSON.stringify(data);
+            if (typeof FormData !== "undefined" &&
+                data instanceof FormData) {
+                // The browser supplies the multipart boundary.
+                options.body = data;
+                options.signal = AbortSignal.timeout(190000);
+            } else {
+                headers["Content-Type"] = "application/json";
+                options.body = JSON.stringify(data);
+            }
         }
 
         return fetch(path, options);

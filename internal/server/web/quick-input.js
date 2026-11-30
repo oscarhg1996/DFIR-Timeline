@@ -42,6 +42,92 @@
     let uncertain = false;
     let sequence = 0;
     let lastActivity = null;
+    let pendingSince = null;
+
+    const fileInput =
+        document.getElementById("quick-files");
+
+    const attachmentList =
+        document.getElementById("quick-attachments");
+
+    let selectedFiles = [];
+
+    function validFiles(files) {
+        let total = 0;
+
+        if (files.length > 20) return false;
+
+        for (const file of files) {
+            if (typeof File !== "function" ||
+                !(file instanceof File) ||
+                !file.name ||
+                !Number.isSafeInteger(file.size) ||
+                file.size < 0 ||
+                file.size > 100 * 1024 * 1024) {
+                return false;
+            }
+
+            total += file.size;
+        }
+
+        return total <= 250 * 1024 * 1024;
+    }
+
+    function renderAttachments() {
+        if (!attachmentList) return;
+
+        attachmentList.replaceChildren();
+
+        for (let i = 0; i < selectedFiles.length; i++) {
+            const file = selectedFiles[i];
+            const item = document.createElement("li");
+            const text = document.createElement("span");
+            const button = document.createElement("button");
+
+            text.textContent =
+                file.name + " | " +
+                Math.ceil(file.size / 1024) + " KiB";
+
+            button.type = "button";
+            button.classList.add("secondary-button");
+            button.textContent = "Remove";
+            button.disabled = !connected || pending ||
+                terminated || uncertain;
+
+            button.addEventListener("click", () => {
+                if (!connected || pending ||
+                    terminated || uncertain) return;
+
+                selectedFiles.splice(i, 1);
+                dirty = true;
+                renderAttachments();
+            });
+
+            item.append(text, button);
+            attachmentList.append(item);
+        }
+    }
+
+    fileInput?.addEventListener("change", () => {
+        const files = Array.from(fileInput.files || []);
+        fileInput.value = "";
+
+        if (!connected || pending ||
+            terminated || uncertain) return;
+
+        const next = [...selectedFiles, ...files];
+
+        if (!validFiles(next)) {
+            ui.status.textContent =
+                "Evidence limit exceeded. Maximum 20 files, " +
+                "100 MiB each and 250 MiB total.";
+            return;
+        }
+
+        selectedFiles = next;
+        dirty = true;
+        renderAttachments();
+    });
 
     function reportActivity(event) {
         if (!connected || terminated ||
@@ -83,10 +169,26 @@
             field.disabled = disabled;
         }
 
+        if (fileInput) {
+            fileInput.disabled = disabled || uncertain;
+        }
+
+        if (attachmentList) {
+            for (const button of
+                attachmentList.querySelectorAll("button")) {
+                button.disabled = disabled || uncertain;
+            }
+        }
+
         ui.submit.disabled = disabled || uncertain;
     }
 
     function clearInput(all = false) {
+        selectedFiles = [];
+
+        if (fileInput) fileInput.value = "";
+
+        renderAttachments();
         ui.time.value = "";
         ui.title.value = "";
         ui.description.value = "";
@@ -197,6 +299,7 @@
             }
 
             pending = false;
+            pendingSince = null;
 
             if (data.type === "saved") {
                 clearInput();
@@ -238,7 +341,13 @@
             return;
         }
 
+        if (!validFiles(selectedFiles)) {
+            ui.status.textContent = "Evidence limit exceeded.";
+            return;
+        }
+
         pending = true;
+        pendingSince = Date.now();
         sequence++;
 
         controls();
@@ -248,6 +357,9 @@
         channel.postMessage({
             type: "add",
             sequence,
+            ...(selectedFiles.length ? {
+                files: selectedFiles
+            } : {}),
             event: {
                 date: ui.date.value,
                 time: ui.time.value,
@@ -269,12 +381,41 @@
 
     window.addEventListener("pagehide", () => {
         if (!terminated) {
-            channel.postMessage({ type: "closed" });
-            channel.close();
+            terminated = true;
+            connected = false;
+            pending = false;
+            pendingSince = null;
+
+            clearInterval(timer);
+            clearInput(true);
+            controls();
+
+            ui.status.textContent =
+                "Quick Input closed. Reopen from Analyst View.";
+
+            try {
+                channel.postMessage({ type: "closed" });
+            } finally {
+                channel.close();
+            }
         }
     });
 
     timer = setInterval(() => {
+        if (terminated) return;
+
+        if (pending && pendingSince !== null &&
+            Date.now() - pendingSince > 210000) {
+            pending = false;
+            pendingSince = null;
+            uncertain = true;
+
+            ui.status.textContent =
+                "Save not confirmed. Review the main timeline.";
+
+            controls();
+        }
+
         const limit = connected ? 120000 : 30000;
 
         if (Date.now() - lastContact > limit) {

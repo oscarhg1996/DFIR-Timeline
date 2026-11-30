@@ -3,6 +3,73 @@
 (() => {
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
     const HASH = /^[0-9a-f]{64}$/;
+    const MAX_FILES = 20;
+    const MAX_FILE_SIZE = 100 * 1024 * 1024;
+    const MAX_BATCH_SIZE = 250 * 1024 * 1024;
+
+    function validFiles(files, retainedCount = 0) {
+        if (!Array.isArray(files) ||
+            files.length + retainedCount > MAX_FILES) {
+            return false;
+        }
+
+        let total = 0;
+
+        for (const file of files) {
+            if (typeof File !== "function" ||
+                !(file instanceof File) ||
+                !file.name ||
+                !Number.isSafeInteger(file.size) ||
+                file.size < 0 ||
+                file.size > MAX_FILE_SIZE) {
+                return false;
+            }
+
+            total += file.size;
+        }
+
+        return total <= MAX_BATCH_SIZE;
+    }
+
+    function fileSize(size) {
+        if (size < 1024) return size + " B";
+        if (size < 1024 * 1024) {
+            return (size / 1024).toFixed(1) + " KiB";
+        }
+
+        return (size / (1024 * 1024)).toFixed(1) + " MiB";
+    }
+
+    function validAttachments(values) {
+        if (values === undefined) return true;
+
+        if (!Array.isArray(values) ||
+            values.length > MAX_FILES) {
+            return false;
+        }
+
+        const seen = new Set();
+
+        for (const value of values) {
+            if (!value ||
+                typeof value.attachment_id !== "string" ||
+                !UUID.test(value.attachment_id) ||
+                seen.has(value.attachment_id) ||
+                typeof value.original_name !== "string" ||
+                !value.original_name ||
+                !Number.isSafeInteger(value.size) ||
+                value.size < 0 ||
+                value.size > MAX_FILE_SIZE ||
+                typeof value.sha256 !== "string" ||
+                !HASH.test(value.sha256)) {
+                return false;
+            }
+
+            seen.add(value.attachment_id);
+        }
+
+        return true;
+    }
 
     function createTimeline(
         request,
@@ -48,6 +115,117 @@
         let presentationIndex = 0;
 
         let quickConnection = null;
+
+        const fileInput =
+            document.getElementById("timeline-files");
+
+        const attachmentList =
+            document.getElementById("timeline-attachments");
+
+        let pendingFiles = [];
+        let retainedAttachments = [];
+        let attachmentsChanged = false;
+
+        function evidencePayload(payload, files, retainedIDs) {
+            if (files.length === 0 &&
+                retainedIDs === undefined) {
+                return payload;
+            }
+
+            const form = new FormData();
+
+            if (retainedIDs !== undefined) {
+                payload = {
+                    ...payload,
+                    retained_attachment_ids: retainedIDs
+                };
+            }
+
+            form.append("event", JSON.stringify(payload));
+
+            for (const file of files) {
+                form.append("files", file, file.name);
+            }
+
+            return form;
+        }
+
+        function renderAttachmentDraft() {
+            if (!attachmentList) return;
+
+            attachmentList.replaceChildren();
+
+            function addRow(name, detail, remove) {
+                const item = document.createElement("li");
+                const text = document.createElement("span");
+                const button = document.createElement("button");
+
+                text.textContent = name + " | " + detail;
+                button.type = "button";
+                button.classList.add("secondary-button");
+                button.textContent = "Remove";
+                button.disabled = pending || blocked;
+
+                button.addEventListener("click", () => {
+                    if (pending || blocked || timezonePending) return;
+
+                    remove();
+                    dirty = true;
+                    renderAttachmentDraft();
+                    controls();
+                });
+
+                item.append(text, button);
+                attachmentList.append(item);
+            }
+
+            for (let i = 0; i < retainedAttachments.length; i++) {
+                const attachment = retainedAttachments[i];
+
+                addRow(
+                    attachment.original_name,
+                    fileSize(attachment.size) + " | Stored",
+                    () => {
+                        retainedAttachments.splice(i, 1);
+                        attachmentsChanged = true;
+                    }
+                );
+            }
+
+            for (let i = 0; i < pendingFiles.length; i++) {
+                const file = pendingFiles[i];
+
+                addRow(
+                    file.name,
+                    fileSize(file.size) + " | Pending copy",
+                    () => pendingFiles.splice(i, 1)
+                );
+            }
+        }
+
+        fileInput?.addEventListener("change", () => {
+            const files = Array.from(fileInput.files || []);
+            fileInput.value = "";
+
+            if (!identifier || !baseline ||
+                pending || blocked || timezonePending ||
+                view === "presenter") return;
+
+            const next = [...pendingFiles, ...files];
+
+            if (!validFiles(next, retainedAttachments.length)) {
+                message(
+                    "Evidence limit exceeded. Maximum 20 files, " +
+                    "100 MiB per file and 250 MiB per upload."
+                );
+                return;
+            }
+
+            pendingFiles = next;
+            dirty = true;
+            renderAttachmentDraft();
+            controls();
+        });
 
         const openQuickButton =
             document.getElementById("timeline-open-quick");
@@ -209,7 +387,10 @@
                     connection.uncertain ||
                     metadataBlocksNavigation() ||
                     !baseline ||
-                    !validQuickEvent(data.event)) {
+                    !validQuickEvent(data.event) ||
+                    !validFiles(
+                        data.files === undefined ? [] : data.files
+                    )) {
 
                     reply({
                         type: "rejected",
@@ -241,7 +422,8 @@
 
                 try {
                     const result = await mutate(
-                        "POST", eventPath(), payload
+                        "POST", eventPath(),
+                        evidencePayload(payload, data.files || [])
                     );
 
                     if (!current()) return;
@@ -559,7 +741,10 @@
                 return [
                     event.title,
                     event.description,
-                    event.evidence_source
+                    event.evidence_source,
+                    ...(event.attachments || []).map(
+                        attachment => attachment.original_name
+                    )
                 ].some(value =>
                     value.toLowerCase().includes(query)
                 );
@@ -683,7 +868,55 @@
             }
         }
 
+        function clearPresentationEvidence() {
+            const section = document.getElementById(
+                "timeline-present-evidence"
+            );
+
+            const list = document.getElementById(
+                "timeline-present-evidence-list"
+            );
+
+            if (section) section.hidden = true;
+            if (list) list.replaceChildren();
+        }
+
+        function renderPresentationEvidence(event) {
+            clearPresentationEvidence();
+
+            const section = document.getElementById(
+                "timeline-present-evidence"
+            );
+
+            const list = document.getElementById(
+                "timeline-present-evidence-list"
+            );
+
+            if (!section || !list) return;
+
+            const attachments = event.attachments || [];
+
+            for (const attachment of attachments) {
+                const item = document.createElement("li");
+
+                item.classList.add(
+                    "presenter-evidence-reference"
+                );
+
+                item.textContent = attachment.original_name;
+
+                item.title =
+                    "Stored evidence: " +
+                    attachment.original_name;
+
+                list.append(item);
+            }
+
+            section.hidden = attachments.length === 0;
+        }
+
         function clearPresentation() {
+            clearPresentationEvidence();
             presentationIndex = 0;
 
             for (const element of [
@@ -753,6 +986,8 @@
             presentation.title.textContent = event.title;
             presentation.description.textContent = event.description;
             presentation.source.textContent = event.evidence_source;
+
+            renderPresentationEvidence(event);
 
             const track = document.createElement("div");
             track.classList.add("presenter-dot-line");
@@ -1072,7 +1307,8 @@ presentation.previous.disabled =
                     ["evidence_source", "Evidence source"],
                     ["hidden_from_presentation", "Presentation visibility"],
                     ["presentation_color", "Presentation marker color"],
-                    ["timestamp", "Source timestamp"]
+                    ["timestamp", "Source timestamp"],
+                    ["attachments", "Evidence attachments"]
                 ];
 
                 const changes = document.createElement("details");
@@ -1288,6 +1524,17 @@ presentation.previous.disabled =
                     pending || Boolean(quickConnection?.saving);
             }
 
+            if (fileInput) {
+                fileInput.disabled = !available;
+            }
+
+            if (attachmentList) {
+                for (const button of
+                    attachmentList.querySelectorAll("button")) {
+                    button.disabled = !available;
+                }
+            }
+
             ui.submit.disabled = !available;
             ui.cancel.disabled = pending ||
                 (blocked && !reviewed);
@@ -1321,6 +1568,13 @@ presentation.previous.disabled =
 
         function clearForm(keepPreferences = true) {
             selected = null;
+            pendingFiles = [];
+            retainedAttachments = [];
+            attachmentsChanged = false;
+
+            if (fileInput) fileInput.value = "";
+
+            renderAttachmentDraft();
 
             if (!keepPreferences) {
                 ui.date.value = "";
@@ -1389,6 +1643,7 @@ presentation.previous.disabled =
                     !event.title.trim() ||
                     typeof event.description !== "string" ||
                     typeof event.evidence_source !== "string" ||
+                    !validAttachments(event.attachments) ||
                     (event.presentation_color !== undefined &&
                      event.presentation_color !== "" &&
                      (typeof event.presentation_color !== "string" ||
@@ -1491,6 +1746,17 @@ presentation.previous.disabled =
             }
 
             selected = event;
+
+            retainedAttachments = [
+                ...(event.attachments || [])
+            ];
+
+            pendingFiles = [];
+            attachmentsChanged = false;
+
+            if (fileInput) fileInput.value = "";
+
+            renderAttachmentDraft();
 
             ui.date.value = event.timestamp.date;
             ui.time.value = event.timestamp.time;
@@ -1605,6 +1871,33 @@ presentation.previous.disabled =
                     visibilityLabel, edit, remove
                 );
 
+                if (event.attachments?.length) {
+                    const evidence = document.createElement("details");
+                    const summary = document.createElement("summary");
+
+                    summary.textContent =
+                        "Evidence attachments (" +
+                        event.attachments.length + ")";
+
+                    evidence.append(summary);
+
+                    for (const attachment of event.attachments) {
+                        const name = document.createElement("p");
+                        const hash = document.createElement("p");
+
+                        name.textContent =
+                            attachment.original_name +
+                            " | " + fileSize(attachment.size);
+
+                        hash.classList.add("evidence-hash");
+                        hash.textContent = "SHA-256: " + attachment.sha256;
+
+                        evidence.append(name, hash);
+                    }
+
+                    item.append(evidence);
+                }
+
                 ui.list.append(item);
             }
 
@@ -1713,7 +2006,7 @@ presentation.previous.disabled =
                     return;
                 }
 
-                if (response.status === 400) {
+                if ([400, 413, 429].includes(response.status)) {
                     const error = await response.json();
 
                     if (!current()) return;
@@ -1833,7 +2126,24 @@ presentation.previous.disabled =
                 }
             }
 
-            return mutate(method, path, payload);
+            if (!validFiles(pendingFiles, retainedAttachments.length)) {
+                message("Evidence limit exceeded.");
+                return;
+            }
+
+            const retainedIDs = selected && attachmentsChanged
+                ? retainedAttachments.map(
+                    attachment => attachment.attachment_id
+                )
+                : undefined;
+
+            return mutate(
+                method,
+                path,
+                evidencePayload(
+                    payload, pendingFiles, retainedIDs
+                )
+            );
         }
 
         function changeVisibility(event, hidden) {

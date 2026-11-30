@@ -16,6 +16,7 @@ const source = fs.readFileSync(
 
 function harness(options = {}) {
     const elements = new Map();
+    let createdElements = 0;
     const channels = [];
     const windowEvents = new Map();
 
@@ -31,6 +32,37 @@ function harness(options = {}) {
                 checked: false,
                 disabled: true,
                 textContent: "",
+                children: [],
+                files: [],
+                tagName: "",
+                classList: {
+                    add() {},
+                    remove() {}
+                },
+
+                append(...children) {
+                    this.children.push(...children);
+                },
+
+                replaceChildren(...children) {
+                    this.children = [...children];
+                },
+
+                querySelectorAll(selector) {
+                    const matches = [];
+
+                    for (const child of this.children) {
+                        if (child.tagName === selector.toUpperCase()) {
+                            matches.push(child);
+                        }
+
+                        matches.push(
+                            ...child.querySelectorAll(selector)
+                        );
+                    }
+
+                    return matches;
+                },
 
                 focus() {},
 
@@ -103,7 +135,17 @@ function harness(options = {}) {
 
     vm.runInNewContext(source, {
         document: {
-            getElementById: element
+            getElementById: element,
+
+            createElement(tag) {
+                const node = element(
+                    "__created_" + (++createdElements)
+                );
+
+                node.tagName = tag.toUpperCase();
+
+                return node;
+            }
         },
 
         window,
@@ -119,6 +161,7 @@ function harness(options = {}) {
             }
         },
 
+        File,
         BroadcastChannel: MockChannel,
         setInterval: () => 1,
         clearInterval: () => {}
@@ -303,4 +346,199 @@ test("Popup clears investigation data on session closure", async () => {
 
     assert.equal(channel.closed, true);
     assert.equal(h.closed(), true);
+});
+
+test("Popup submits selected evidence files", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    const file = new File(
+        ["Synthetic evidence"],
+        "Email.txt",
+        { type: "text/plain" }
+    );
+
+    h.ui("files").files = [file];
+
+    await h.ui("files").fire("change");
+
+    assert.equal(
+        h.ui("attachments").children.length,
+        1
+    );
+
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    assert.ok(submission);
+    assert.equal(submission.files.length, 1);
+    assert.equal(submission.files[0].name, "Email.txt");
+    assert.equal(submission.files[0].size, file.size);
+
+    assert.equal(h.ui("files").disabled, true);
+
+    channel.receive({
+        type: "saved",
+        sequence: submission.sequence
+    });
+
+    assert.equal(
+        h.ui("attachments").children.length,
+        0
+    );
+
+    assert.equal(h.ui("files").disabled, false);
+});
+
+test("Popup retains evidence after rejected save", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    h.ui("files").files = [
+        new File(["Synthetic"], "Trace.csv")
+    ];
+
+    await h.ui("files").fire("change");
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    channel.receive({
+        type: "rejected",
+        sequence: submission.sequence,
+        message: "Synthetic rejection"
+    });
+
+    assert.equal(
+        h.ui("attachments").children.length,
+        1
+    );
+
+    assert.equal(h.ui("files").disabled, false);
+    assert.equal(h.ui("submit").disabled, false);
+
+    await h.ui("form").fire("submit");
+
+    const submissions = channel.messages.filter(
+        message => message.type === "add"
+    );
+
+    assert.equal(submissions.length, 2);
+    assert.equal(
+        submissions[1].files[0].name,
+        "Trace.csv"
+    );
+});
+
+test("Popup removes pending evidence before saving", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    h.ui("files").files = [
+        new File(["One"], "Email.txt"),
+        new File(["Two"], "Trace.csv")
+    ];
+
+    await h.ui("files").fire("change");
+
+    const buttons = h.ui("attachments")
+        .querySelectorAll("button");
+
+    assert.equal(buttons.length, 2);
+
+    await buttons[0].fire("click");
+
+    assert.equal(
+        h.ui("attachments").children.length,
+        1
+    );
+
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    assert.equal(submission.files.length, 1);
+    assert.equal(submission.files[0].name, "Trace.csv");
+});
+
+test("Popup rejects excessive attachment count", async () => {
+    const h = harness();
+
+    connect(h);
+
+    h.ui("files").files = Array.from(
+        { length: 21 },
+        (_, index) => new File(
+            ["Synthetic"],
+            "Evidence-" + index + ".txt"
+        )
+    );
+
+    await h.ui("files").fire("change");
+
+    assert.equal(
+        h.ui("attachments").children.length,
+        0
+    );
+
+    assert.match(
+        h.ui("status").textContent,
+        /Evidence limit exceeded/
+    );
+});
+
+test("Popup clears evidence on session closure", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    h.ui("files").files = [
+        new File(["Synthetic"], "Endpoint.txt")
+    ];
+
+    await h.ui("files").fire("change");
+
+    channel.receive({ type: "close" });
+
+    assert.equal(
+        h.ui("attachments").children.length,
+        0
+    );
+
+    assert.equal(h.ui("files").disabled, true);
+    assert.equal(h.closed(), true);
+});
+
+test("Popup clears evidence on pagehide", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    h.ui("files").files = [
+        new File(["Synthetic"], "Endpoint.txt")
+    ];
+
+    await h.ui("files").fire("change");
+
+    h.fireWindow("pagehide");
+
+    assert.equal(
+        h.ui("attachments").children.length,
+        0
+    );
+
+    assert.equal(h.ui("files").disabled, true);
+    assert.equal(channel.closed, true);
+    assert.equal(h.ui("case").textContent, "");
 });

@@ -524,6 +524,17 @@
         <h2 id="timeline-present-title"></h2>
         <p id="timeline-present-description"></p>
         <p id="timeline-present-source" class="muted"></p>
+
+        <div id="timeline-present-evidence"
+             class="presenter-evidence" hidden>
+
+            <p class="presenter-evidence-heading">
+                Supporting evidence
+            </p>
+
+            <ul id="timeline-present-evidence-list"
+                class="presenter-evidence-list"></ul>
+        </div>
     </article>
 
     <div id="timeline-present-track"
@@ -636,6 +647,18 @@
                 Hide from presentation
             </label>
         </details>
+
+        <div class="form-field evidence-field">
+            <label for="timeline-files">Evidence attachments</label>
+            <input id="timeline-files" type="file" multiple disabled>
+            <small class="muted">
+                Up to 20 files per event.
+                100 MiB per file, 250 MiB per upload.
+                Files are copied when the event is saved.
+            </small>
+            <ul id="timeline-attachments"
+                class="evidence-list"></ul>
+        </div>
 
         <div class="incident-form-actions">
             <button id="timeline-submit" type="submit"
