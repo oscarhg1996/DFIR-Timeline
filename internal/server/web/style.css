@@ -556,3 +556,51 @@ h2 {
     color: #fca5a5;
     border-color: #991b1b;
 }
+
+/* Investigation recovery inspection */
+
+#incident-recovery {
+    margin-top: 1.5rem;
+}
+
+#incident-recovery-id {
+    overflow-wrap: anywhere;
+}
+
+#incident-recovery-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.recovery-record {
+    border: 1px solid #475569;
+    border-radius: 8px;
+    padding: 1rem;
+    margin-top: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+.recovery-record h4 {
+    margin-top: 0;
+    margin-bottom: 0.75rem;
+}
+
+.recovery-record p {
+    margin: 0.4rem 0;
+    white-space: pre-wrap;
+}
+
+.recovery-valid {
+    border-left: 4px solid #22c55e;
+}
+
+.recovery-invalid {
+    border-left: 4px solid #f59e0b;
+}
+
+.recovery-digest {
+    font-family: monospace;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}

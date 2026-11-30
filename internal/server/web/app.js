@@ -1370,7 +1370,7 @@
                     payload
                 );
             },
-            async identifier => {
+            async (identifier, inspectRecovery = false) => {
                 if (sessionToken === null ||
                     currentInvestigator === null ||
                     typeof identifier !== "string" ||
@@ -1379,7 +1379,8 @@
                 }
 
                 return profileRequest(
-                    "/api/incidents/" + identifier,
+                    "/api/incidents/" + identifier +
+                        (inspectRecovery === true ? "/recovery" : ""),
                     "GET"
                 );
             },

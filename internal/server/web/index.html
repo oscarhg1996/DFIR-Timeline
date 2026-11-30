@@ -368,14 +368,6 @@
                         Discard Unsaved Edits
                     </button>
 
-                    <button id="incident-edit-discard"
-                            class="secondary-button"
-                            type="button"
-                            hidden
-                            disabled>
-                        Discard Unsaved Edits
-                    </button>
-
                     <button id="incident-edit-done"
                             class="secondary-button"
                             type="button"
@@ -451,6 +443,67 @@
 
     </div>
 </section>
+
+<section id="incident-recovery"
+         aria-labelledby="incident-recovery-title"
+         hidden>
+
+    <div class="incident-form-actions">
+        <button id="incident-recovery-back"
+                class="secondary-button"
+                type="button"
+                disabled>
+            Return to Investigations
+        </button>
+
+        <button id="incident-recovery-refresh"
+                class="secondary-button"
+                type="button"
+                disabled>
+            Refresh Recovery Information
+        </button>
+    </div>
+
+    <h2 id="incident-recovery-title">Investigation Recovery</h2>
+
+    <p class="muted">
+        Inspect available recovery records. This view does not
+        modify or restore investigation files.
+    </p>
+
+    <p id="incident-recovery-id"
+       class="muted"></p>
+
+    <p id="incident-recovery-status"
+       role="status"
+       class="muted"></p>
+
+    <p id="incident-recovery-error"
+       role="alert"
+       class="form-error"
+       hidden></p>
+
+    <section id="incident-recovery-content" hidden>
+
+        <section class="incident-detail-panel">
+            <h3>Current Investigation Record</h3>
+            <div id="incident-recovery-current"></div>
+        </section>
+
+        <section class="incident-detail-panel">
+            <h3>Recovery Files</h3>
+            <ul id="incident-recovery-list"></ul>
+        </section>
+
+        <p class="muted">
+            SHA-256 hashes identify inspected file contents.
+            They do not establish evidence authenticity.
+            Historical records are shown as summaries.
+        </p>
+
+    </section>
+</section>
+
 
 <section id="incident-catalog" hidden
          aria-labelledby="incident-catalog-title">

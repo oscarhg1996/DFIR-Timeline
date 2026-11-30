@@ -205,7 +205,16 @@ async function runFrontend(options = {}) {
             "incident-edit-retry",
             "incident-edit-reload",
             "incident-edit-done",
-            "incident-edit-discard"
+            "incident-edit-discard",
+            "incident-recovery",
+            "incident-recovery-back",
+            "incident-recovery-refresh",
+            "incident-recovery-id",
+            "incident-recovery-status",
+            "incident-recovery-error",
+            "incident-recovery-content",
+            "incident-recovery-current",
+            "incident-recovery-list"
         ].map(id => [id, createElement()])
     );
 
@@ -4998,28 +5007,41 @@ async () => {
 
 test("Workspace prevents opening unavailable catalog entries",
 async () => {
-    const result = await runCatalogFrontend([
-        {
-            incident_id: workspaceTestID,
-            state: "recovery_required"
-        },
-        {
-            incident_id:
-                "00000000-0000-4000-8000-000000000002",
-            state: "identity_conflict"
-        }
-    ]);
+    for (const state of [
+        "recovery_required",
+        "identity_conflict"
+    ]) {
+        const result = await runCatalogFrontend([
+            syntheticCatalogEntry({
+                state
+            })
+        ]);
 
-    const items =
-        result.profileElements["incident-list"].children;
+        const list =
+            result.profileElements["incident-list"];
 
-    assert.equal(items.length, 2);
+        assert.equal(list.children.length, 1);
 
-    for (const item of items) {
-        assert.equal(item.children.length, 2);
+        const item = list.children[0];
+
+        assert.equal(
+            item.children.some(child =>
+                child.textContent === "Open Investigation"
+            ),
+            false,
+            "Unavailable investigation must not open"
+        );
+
+        assert.equal(
+            item.children.some(child =>
+                child.textContent === "Inspect Recovery"
+            ),
+            state === "recovery_required",
+            "Recovery access must respect investigation state"
+        );
+
+        assert.equal(workspaceRequests(result).length, 0);
     }
-
-    assert.equal(workspaceRequests(result).length, 0);
 });
 
 async function runMetadataFrontend() {
@@ -5846,4 +5868,549 @@ async () => {
     assert.equal(ui["incident-detail-id"].textContent, "");
 
     assert.deepEqual(result.pendingTimers(), []);
+});
+
+test("Interface HTML does not contain duplicate IDs",
+() => {
+    const html = fs.readFileSync(
+        path.join(
+            __dirname,
+            "../../internal/server/web/index.html"
+        ),
+        "utf8"
+    );
+
+    const ids = Array.from(
+        html.matchAll(/\bid\s*=\s*["']([^"']+)["']/g),
+        match => match[1]
+    );
+
+    assert.ok(ids.length > 0);
+
+    assert.equal(
+        new Set(ids).size,
+        ids.length,
+        "Duplicate HTML element IDs detected"
+    );
+});
+
+function syntheticRecoveryInspection() {
+    return {
+        incident_id: workspaceTestID,
+
+        current: {
+            filename: "incident.json",
+            kind: "current",
+            valid: true,
+            revision_exact: "9007199254740993",
+            sha256: "a".repeat(64),
+            title: "Synthetic Investigation",
+            case_number: "TEST-001",
+            updated_at: "2026-11-30T01:30:00Z"
+        },
+
+        candidates: [
+            {
+                filename: "revision-9007199254740992.json",
+                kind: "snapshot",
+                valid: true,
+                revision_exact: "9007199254740992",
+                sha256: "b".repeat(64),
+                title: "Earlier Investigation",
+                updated_at: "2026-11-30T01:20:00Z"
+            },
+            {
+                filename: "revision-000001.json",
+                kind: "snapshot",
+                valid: false,
+                sha256: "c".repeat(64),
+                problem: "invalid_record"
+            }
+        ]
+    };
+}
+
+function recoveryOpenButton(result) {
+    const item =
+        result.profileElements["incident-list"].children[0];
+
+    const button = item.children.find(
+        child => child.textContent === "Inspect Recovery"
+    );
+
+    assert.ok(button, "Recovery button unavailable");
+
+    return button;
+}
+
+function recoveryRequests(result) {
+    return result.requests.filter(request =>
+        request.url ===
+            "/api/incidents/" + workspaceTestID + "/recovery"
+    );
+}
+
+async function openSyntheticRecovery(
+    result,
+    response = createResponse(
+        200, syntheticRecoveryInspection()
+    )
+) {
+    result.queueResponse(response);
+
+    await recoveryOpenButton(result).dispatch("click");
+}
+
+function recoveryText(element) {
+    return [
+        element.textContent,
+        ...element.children.map(recoveryText)
+    ].join("\n");
+}
+
+test("Recovery inspection uses authenticated GET",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(result);
+
+    const requests = recoveryRequests(result);
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].options.method, "GET");
+
+    assert.equal(
+        requests[0].options.headers.Authorization,
+        "Bearer " + sessionToken
+    );
+
+    assert.equal(requests[0].options.mode, "same-origin");
+    assert.equal(requests[0].options.credentials, "omit");
+    assert.equal(requests[0].options.cache, "no-store");
+    assert.equal(requests[0].options.redirect, "error");
+    assert.equal(requests[0].options.body, undefined);
+
+    assert.equal(
+        result.profileElements["incident-catalog"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["incident-recovery"].hidden,
+        false
+    );
+});
+
+test("Recovery displays valid and invalid records",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(result);
+
+    const ui = result.profileElements;
+
+    assert.equal(
+        ui["incident-recovery-content"].hidden,
+        false
+    );
+
+    assert.equal(
+        ui["incident-recovery-list"].children.length,
+        2
+    );
+
+    assert.match(
+        recoveryText(ui["incident-recovery-current"]),
+        /9007199254740993/
+    );
+
+    assert.match(
+        recoveryText(ui["incident-recovery-list"]),
+        /invalid_record/
+    );
+
+    assert.match(
+        recoveryText(ui["incident-recovery-list"]),
+        /Earlier Investigation/
+    );
+});
+
+test("Recovery rejects mismatched investigation identity",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const data = syntheticRecoveryInspection();
+
+    data.incident_id =
+        "00000000-0000-4000-8000-000000000002";
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, data)
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(
+        ui["incident-recovery-content"].hidden,
+        true
+    );
+
+    assert.equal(
+        ui["incident-recovery-error"].hidden,
+        false
+    );
+});
+
+test("Recovery rejects malformed candidate digest",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const data = syntheticRecoveryInspection();
+
+    data.candidates[0].sha256 = "invalid";
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, data)
+    );
+
+    assert.equal(
+        result.profileElements["incident-recovery-content"].hidden,
+        true
+    );
+
+    assert.equal(
+        result.profileElements["incident-recovery-error"].hidden,
+        false
+    );
+});
+
+test("Recovery displays missing current record",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const data = syntheticRecoveryInspection();
+
+    data.current = {
+        filename: "incident.json",
+        kind: "current",
+        valid: false,
+        problem: "file_missing"
+    };
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, data)
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(
+        ui["incident-recovery-content"].hidden,
+        false
+    );
+
+    assert.match(
+        recoveryText(ui["incident-recovery-current"]),
+        /file_missing/
+    );
+
+    assert.equal(
+        ui["incident-recovery-list"].children.length,
+        2
+    );
+});
+
+test("Recovery reports identity conflicts",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(409, {
+            code: "identity_conflict"
+        })
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(
+        ui["incident-recovery-content"].hidden,
+        true
+    );
+
+    assert.match(
+        ui["incident-recovery-error"].textContent,
+        /identity is ambiguous/
+    );
+});
+
+test("Recovery clears information on session expiration",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(result);
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    assertLocked(result);
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-recovery"].hidden, true);
+    assert.equal(ui["incident-recovery-id"].textContent, "");
+    assert.equal(ui["incident-recovery-list"].children.length, 0);
+    assert.equal(ui["incident-recovery-current"].children.length, 0);
+});
+
+test("Recovery ignores delayed inspection after session expiration",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    let resolveInspection;
+
+    result.queueResponse(new Promise(resolve => {
+        resolveInspection = resolve;
+    }));
+
+    const inspection =
+        recoveryOpenButton(result).dispatch("click");
+
+    result.queueResponse(createResponse(401, {}));
+
+    await result.runNextTimer();
+
+    resolveInspection(
+        createResponse(200, syntheticRecoveryInspection())
+    );
+
+    await inspection;
+
+    assertLocked(result);
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-recovery"].hidden, true);
+    assert.equal(ui["incident-recovery-list"].children.length, 0);
+    assert.equal(ui["incident-recovery-current"].children.length, 0);
+});
+
+test("Recovery opens investigations requiring recovery",
+async () => {
+    const result = await runCatalogFrontend([
+        syntheticCatalogEntry({
+            state: "recovery_required"
+        })
+    ]);
+
+    const data = syntheticRecoveryInspection();
+
+    data.current = {
+        filename: "incident.json",
+        kind: "current",
+        valid: false,
+        problem: "file_missing"
+    };
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, data)
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(recoveryRequests(result).length, 1);
+    assert.equal(ui["incident-workspace"].hidden, true);
+    assert.equal(ui["incident-recovery"].hidden, false);
+    assert.equal(ui["incident-recovery-content"].hidden, false);
+});
+
+test("Recovery refresh replaces previously inspected records",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(result);
+
+    const data = syntheticRecoveryInspection();
+    data.candidates = [];
+
+    result.queueResponse(createResponse(200, data));
+
+    const ui = result.profileElements;
+
+    await ui["incident-recovery-refresh"].dispatch("click");
+
+    assert.equal(recoveryRequests(result).length, 2);
+    assert.equal(ui["incident-recovery-list"].children.length, 0);
+
+    assert.match(
+        ui["incident-recovery-status"].textContent,
+        /0 recovery files/
+    );
+});
+
+test("Recovery rejects duplicate candidate filenames",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const data = syntheticRecoveryInspection();
+
+    data.candidates.push({
+        ...data.candidates[0]
+    });
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, data)
+    );
+
+    const ui = result.profileElements;
+
+    assert.equal(ui["incident-recovery-content"].hidden, true);
+    assert.equal(ui["incident-recovery-error"].hidden, false);
+    assert.equal(ui["incident-recovery-list"].children.length, 0);
+});
+
+test("Recovery renders historical titles as literal text",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    const data = syntheticRecoveryInspection();
+
+    const literal = "<img src=x onerror=alert(1)>";
+
+    data.candidates[0].title = literal;
+
+    await openSyntheticRecovery(
+        result,
+        createResponse(200, data)
+    );
+
+    assert.ok(
+        recoveryText(
+            result.profileElements["incident-recovery-list"]
+        ).includes(literal)
+    );
+});
+
+test("Recovery returns to refreshed investigation catalog",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(result);
+
+    result.queueResponse(createResponse(200, {
+        incidents: [syntheticCatalogEntry()]
+    }));
+
+    const ui = result.profileElements;
+
+    await ui["incident-recovery-back"].dispatch("click");
+
+    assert.equal(ui["incident-catalog"].hidden, false);
+    assert.equal(ui["incident-recovery"].hidden, true);
+    assert.equal(ui["incident-recovery-id"].textContent, "");
+    assert.equal(ui["incident-recovery-list"].children.length, 0);
+});
+
+test("Recovery failed refresh clears stale inspection results",
+async () => {
+    const result = await runWorkspaceFrontend();
+
+    await openSyntheticRecovery(result);
+
+    result.queueResponse(createResponse(503, {}));
+
+    const ui = result.profileElements;
+
+    await ui["incident-recovery-refresh"].dispatch("click");
+
+    assert.equal(ui["incident-recovery-content"].hidden, true);
+    assert.equal(ui["incident-recovery-error"].hidden, false);
+    assert.equal(ui["incident-recovery-list"].children.length, 0);
+    assert.equal(ui["incident-recovery-current"].children.length, 0);
+    assert.equal(ui["incident-recovery-refresh"].disabled, false);
+});
+
+test("Interface HTML contains required recovery elements",
+() => {
+    const html = fs.readFileSync(
+        path.join(
+            __dirname,
+            "../../internal/server/web/index.html"
+        ),
+        "utf8"
+    );
+
+    const ids = Array.from(
+        html.matchAll(/\bid\s*=\s*["']([^"']+)["']/g),
+        match => match[1]
+    );
+
+    const required = [
+        "incident-recovery",
+        "incident-recovery-title",
+        "incident-recovery-back",
+        "incident-recovery-refresh",
+        "incident-recovery-id",
+        "incident-recovery-status",
+        "incident-recovery-error",
+        "incident-recovery-content",
+        "incident-recovery-current",
+        "incident-recovery-list"
+    ];
+
+    for (const id of required) {
+        assert.equal(
+            ids.filter(value => value === id).length,
+            1,
+            "Missing or duplicate HTML element: " + id
+        );
+    }
+});
+
+test("Interface HTML contains directly referenced controller elements",
+() => {
+    const directory = path.join(
+        __dirname,
+        "../../internal/server/web"
+    );
+
+    const html = fs.readFileSync(
+        path.join(directory, "index.html"),
+        "utf8"
+    );
+
+    const ids = new Set(
+        Array.from(
+            html.matchAll(/\bid\s*=\s*["']([^"']+)["']/g),
+            match => match[1]
+        )
+    );
+
+    for (const filename of ["app.js", "incidents.js"]) {
+        const source = fs.readFileSync(
+            path.join(directory, filename),
+            "utf8"
+        );
+
+        const references = Array.from(
+            source.matchAll(
+                /getElementById\(\s*["']([^"']+)["']\s*\)/g
+            ),
+            match => match[1]
+        );
+
+        assert.ok(references.length > 0);
+
+        for (const id of references) {
+            assert.ok(
+                ids.has(id),
+                filename + " references missing HTML ID: " + id
+            );
+        }
+    }
 });

@@ -1664,6 +1664,391 @@
         });
     }
 
+    function validateRecoveryInspection(data, identifier) {
+        const digestPattern = /^[0-9a-f]{64}$/;
+
+        function validateCandidate(candidate) {
+            if (
+                !candidate ||
+                typeof candidate.filename !== "string" ||
+                candidate.filename.length === 0 ||
+                candidate.filename.length > 255 ||
+                /[\/\\:\x00-\x1f\x7f]/.test(candidate.filename) ||
+                typeof candidate.kind !== "string" ||
+                candidate.kind.length === 0 ||
+                candidate.kind.length > 64 ||
+                typeof candidate.valid !== "boolean"
+            ) {
+                throw new Error("Invalid recovery candidate");
+            }
+
+            if (
+                candidate.sha256 !== undefined &&
+                (typeof candidate.sha256 !== "string" ||
+                 !digestPattern.test(candidate.sha256))
+            ) {
+                throw new Error("Invalid recovery digest");
+            }
+
+            if (
+                candidate.problem !== undefined &&
+                (typeof candidate.problem !== "string" ||
+                 candidate.problem.length > 256)
+            ) {
+                throw new Error("Invalid recovery problem");
+            }
+
+            if (candidate.valid) {
+                if (
+                    !validRevision(candidate.revision_exact) ||
+                    !digestPattern.test(candidate.sha256 ?? "") ||
+                    Boolean(candidate.problem) ||
+                    typeof candidate.title !== "string" ||
+                    !candidate.title.trim() ||
+                    (candidate.case_number !== undefined &&
+                     typeof candidate.case_number !== "string") ||
+                    typeof candidate.updated_at !== "string" ||
+                    !candidate.updated_at.endsWith("Z") ||
+                    !Number.isFinite(Date.parse(candidate.updated_at))
+                ) {
+                    throw new Error("Invalid valid-record metadata");
+                }
+            } else if (!candidate.problem) {
+                throw new Error("Missing recovery validation problem");
+            }
+
+            return candidate;
+        }
+
+        if (
+            !data ||
+            data.incident_id !== identifier ||
+            !UUID_PATTERN.test(identifier) ||
+            !Array.isArray(data.candidates) ||
+            data.candidates.length > 1000
+        ) {
+            throw new Error("Invalid recovery inspection");
+        }
+
+        validateCandidate(data.current);
+
+        if (data.current.filename !== "incident.json" ||
+            data.current.kind !== "current") {
+            throw new Error("Invalid current recovery record");
+        }
+
+        const filenames = new Set(["incident.json"]);
+
+        for (const candidate of data.candidates) {
+            validateCandidate(candidate);
+
+            if (
+                candidate.kind === "current" ||
+                filenames.has(candidate.filename)
+            ) {
+                throw new Error("Duplicate recovery identity");
+            }
+
+            filenames.add(candidate.filename);
+        }
+
+        return data;
+    }
+
+    function createRecoveryWorkspace(
+        requestInspection,
+        onUnauthorized,
+        onBack
+    ) {
+        const ids = {
+            section: "incident-recovery",
+            back: "incident-recovery-back",
+            refresh: "incident-recovery-refresh",
+            identifier: "incident-recovery-id",
+            status: "incident-recovery-status",
+            error: "incident-recovery-error",
+            content: "incident-recovery-content",
+            current: "incident-recovery-current",
+            list: "incident-recovery-list"
+        };
+
+        const ui = Object.fromEntries(
+            Object.entries(ids).map(([key, id]) =>
+                [key, document.getElementById(id)]
+            )
+        );
+
+        if (Object.values(ui).some(element => !element)) {
+            throw new Error("Recovery interface unavailable");
+        }
+
+        let identifier = null;
+        let generation = 0;
+        let pending = false;
+
+        function clearResults() {
+            ui.content.hidden = true;
+            ui.current.replaceChildren();
+            ui.list.replaceChildren();
+            ui.error.textContent = "";
+            ui.error.hidden = true;
+        }
+
+        function reset() {
+            generation++;
+            identifier = null;
+            pending = false;
+
+            clearResults();
+
+            ui.section.hidden = true;
+            ui.identifier.textContent = "";
+            ui.status.textContent = "";
+            ui.back.disabled = true;
+            ui.refresh.disabled = true;
+        }
+
+        function showError(message) {
+            clearResults();
+
+            ui.status.textContent = "";
+            ui.error.textContent = message;
+            ui.error.hidden = false;
+        }
+
+        function addDetail(parent, label, value, className) {
+            const element = document.createElement("p");
+
+            if (className) {
+                element.classList.add(className);
+            }
+
+            element.textContent = label + ": " + value;
+
+            parent.append(element);
+        }
+
+        function renderCandidate(candidate, tagName) {
+            const item = document.createElement(tagName);
+
+            item.classList.add("recovery-record");
+
+            item.classList.add(
+                candidate.valid
+                    ? "recovery-valid"
+                    : "recovery-invalid"
+            );
+
+            const title = document.createElement("h4");
+            title.textContent = candidate.filename;
+
+            item.append(title);
+
+            addDetail(item, "Type", candidate.kind);
+
+            addDetail(
+                item,
+                "Validation",
+                candidate.valid
+                    ? "Valid record"
+                    : "Invalid or unavailable record"
+            );
+
+            if (candidate.valid) {
+                addDetail(
+                    item, "Revision", candidate.revision_exact
+                );
+
+                addDetail(item, "Title", candidate.title);
+
+                addDetail(
+                    item,
+                    "Case number",
+                    candidate.case_number || "Not assigned"
+                );
+
+                addDetail(
+                    item,
+                    "Last modified (UTC)",
+                    candidate.updated_at
+                );
+            } else {
+                addDetail(
+                    item,
+                    "Validation problem",
+                    candidate.problem
+                );
+            }
+
+            addDetail(
+                item,
+                "SHA-256",
+                candidate.sha256 || "Unavailable",
+                "recovery-digest"
+            );
+
+            return item;
+        }
+
+        function render(data) {
+            ui.current.replaceChildren(
+                renderCandidate(data.current, "div")
+            );
+
+            ui.list.replaceChildren();
+
+            for (const candidate of data.candidates) {
+                ui.list.append(
+                    renderCandidate(candidate, "li")
+                );
+            }
+
+            const validCount = data.candidates.filter(
+                candidate => candidate.valid
+            ).length;
+
+            ui.status.textContent =
+                `${data.candidates.length} recovery files; ` +
+                `${validCount} valid records. Read-only inspection.`;
+
+            ui.content.hidden = false;
+        }
+
+        async function refresh() {
+            if (identifier === null || pending) {
+                return;
+            }
+
+            const requestedID = identifier;
+            const requestGeneration = generation;
+
+            const isCurrent = () =>
+                generation === requestGeneration &&
+                identifier === requestedID;
+
+            clearResults();
+
+            pending = true;
+            ui.refresh.disabled = true;
+
+            ui.status.textContent =
+                "Inspecting local recovery files...";
+
+            try {
+                const response =
+                    await requestInspection(requestedID);
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (response.status === 404) {
+                    showError(
+                        "Investigation directory not found."
+                    );
+                    return;
+                }
+
+                if (response.status === 409) {
+                    const data = await response.json();
+
+                    if (!isCurrent()) {
+                        return;
+                    }
+
+                    if (data?.code === "identity_conflict") {
+                        showError(
+                            "Investigation identity is ambiguous. Recovery is blocked."
+                        );
+                    } else if (
+                        data?.code === "recovery_scan_limit"
+                    ) {
+                        showError(
+                            "Recovery inspection exceeds the supported file limit."
+                        );
+                    } else {
+                        showError(
+                            "Recovery inspection is blocked by a conflict."
+                        );
+                    }
+
+                    return;
+                }
+
+                if (response.status !== 200) {
+                    showError(
+                        "Unable to inspect local recovery files."
+                    );
+                    return;
+                }
+
+                const data = await response.json();
+
+                if (!isCurrent()) {
+                    return;
+                }
+
+                render(
+                    validateRecoveryInspection(
+                        data, requestedID
+                    )
+                );
+
+            } catch {
+                if (isCurrent()) {
+                    showError(
+                        "Unable to load or validate recovery information."
+                    );
+                }
+            } finally {
+                if (isCurrent()) {
+                    pending = false;
+                    ui.refresh.disabled = false;
+                }
+            }
+        }
+
+        function show(requestedID) {
+            reset();
+
+            if (
+                typeof requestedID !== "string" ||
+                !UUID_PATTERN.test(requestedID)
+            ) {
+                return;
+            }
+
+            identifier = requestedID;
+
+            ui.section.hidden = false;
+            ui.back.disabled = false;
+            ui.identifier.textContent =
+                "Investigation ID: " + identifier;
+
+            return refresh();
+        }
+
+        ui.back.addEventListener("click", () => {
+            if (identifier !== null) {
+                return onBack();
+            }
+        });
+
+        ui.refresh.addEventListener("click", refresh);
+
+        reset();
+
+        return Object.freeze({
+            show,
+            reset
+        });
+    }
+
     function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate) {
         const ui = {
             section: document.getElementById("incident-catalog"),
@@ -1695,6 +2080,32 @@
             show,
             requestUpdate
         );
+
+        const recovery = createRecoveryWorkspace(
+            identifier => requestIncident(identifier, true),
+            onUnauthorized,
+            show
+        );
+
+        async function openRecovery(entry) {
+            if (!active ||
+                pending ||
+                creation.isPending() ||
+                !entries.includes(entry) ||
+                !["available", "recovery_required"].includes(entry.state)) {
+                return;
+            }
+
+            if (creation.isOpen()) {
+                ui.status.textContent =
+                    "Finish or cancel investigation creation before inspecting recovery.";
+                return;
+            }
+
+            reset();
+
+            await recovery.show(entry.id);
+        }
 
         async function openIncident(entry) {
             if (!active ||
@@ -1808,6 +2219,28 @@
                     item.append(button);
                 }
 
+                if (
+                    entry.state === "available" ||
+                    entry.state === "recovery_required"
+                ) {
+                    const recoveryButton =
+                        document.createElement("button");
+
+                    recoveryButton.type = "button";
+                    recoveryButton.classList.add(
+                        "secondary-button"
+                    );
+                    recoveryButton.textContent =
+                        "Inspect Recovery";
+
+                    recoveryButton.addEventListener(
+                        "click",
+                        () => openRecovery(entry)
+                    );
+
+                    item.append(recoveryButton);
+                }
+
                 ui.list.append(item);
             }
         }
@@ -1891,6 +2324,7 @@
 
             creation.reset();
             workspace.reset();
+            recovery.reset();
             ui.section.hidden = true;
             ui.refresh.disabled = true;
             ui.search.disabled = true;
