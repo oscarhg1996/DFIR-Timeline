@@ -1,0 +1,306 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(
+    path.join(
+        __dirname,
+        "../../internal/server/web/quick-input.js"
+    ),
+    "utf8"
+);
+
+function harness(options = {}) {
+    const elements = new Map();
+    const channels = [];
+    const windowEvents = new Map();
+
+    let closed = false;
+    let cleanURL = false;
+
+    function element(id) {
+        if (!elements.has(id)) {
+            const listeners = new Map();
+
+            elements.set(id, {
+                value: "",
+                checked: false,
+                disabled: true,
+                textContent: "",
+
+                focus() {},
+
+                addEventListener(name, handler) {
+                    if (!listeners.has(name)) {
+                        listeners.set(name, []);
+                    }
+
+                    listeners.get(name).push(handler);
+                },
+
+                async fire(name) {
+                    for (const handler of listeners.get(name) || []) {
+                        await handler({
+                            preventDefault() {},
+                            isTrusted: true
+                        });
+                    }
+                }
+            });
+        }
+
+        return elements.get(id);
+    }
+
+    class MockChannel {
+        constructor(name) {
+            this.name = name;
+            this.messages = [];
+            this.closed = false;
+            channels.push(this);
+        }
+
+        addEventListener(type, handler) {
+            if (type === "message") {
+                this.handler = handler;
+            }
+        }
+
+        postMessage(data) {
+            if (this.closed) {
+                throw new Error("Channel closed");
+            }
+
+            this.messages.push(data);
+        }
+
+        receive(data) {
+            if (!this.closed) {
+                this.handler?.({ data });
+            }
+        }
+
+        close() {
+            this.closed = true;
+        }
+    }
+
+    const window = {
+        opener: options.opener ?? null,
+
+        close() {
+            closed = true;
+        },
+
+        addEventListener(name, handler) {
+            windowEvents.set(name, handler);
+        }
+    };
+
+    vm.runInNewContext(source, {
+        document: {
+            getElementById: element
+        },
+
+        window,
+
+        location: {
+            hash: options.hash ?? "#" + "a".repeat(32),
+            pathname: "/quick-input"
+        },
+
+        history: {
+            replaceState() {
+                cleanURL = true;
+            }
+        },
+
+        BroadcastChannel: MockChannel,
+        setInterval: () => 1,
+        clearInterval: () => {}
+    });
+
+    return {
+        channels,
+        ui: name => element("quick-" + name),
+        closed: () => closed,
+        cleanURL: () => cleanURL,
+
+        fireWindow(name, event = {}) {
+            return windowEvents.get(name)?.(event);
+        }
+    };
+}
+
+function connect(h) {
+    const channel = h.channels[0];
+
+    channel.receive({
+        type: "ready",
+        caseTitle: "Synthetic investigation",
+        date: "2026-11-30",
+        zone: "UTC"
+    });
+
+    return channel;
+}
+
+async function enter(h) {
+    h.ui("time").value = "051411";
+    h.ui("title").value = "Synthetic event";
+    h.ui("description").value = "Synthetic description";
+    h.ui("source").value = "Sentinel";
+
+    await h.ui("time").fire("input");
+    await h.ui("title").fire("input");
+}
+
+test("Popup remains disabled until connected", () => {
+    const h = harness();
+
+    assert.equal(h.ui("submit").disabled, true);
+    assert.equal(h.cleanURL(), true);
+    assert.equal(h.channels[0].messages[0].type, "hello");
+
+    connect(h);
+
+    assert.equal(h.ui("submit").disabled, false);
+});
+
+test("Popup rejects malformed channel capability", () => {
+    const h = harness({ hash: "#invalid" });
+
+    assert.equal(h.channels.length, 0);
+    assert.equal(h.ui("submit").disabled, true);
+});
+
+test("Popup rejects an opener relationship", () => {
+    const h = harness({ opener: {} });
+
+    assert.equal(h.channels.length, 0);
+    assert.equal(h.ui("submit").disabled, true);
+});
+
+test("Popup formats numeric timestamp entry", async () => {
+    const h = harness();
+    connect(h);
+
+    await enter(h);
+
+    assert.equal(h.ui("time").value, "05:14:11");
+});
+
+test("Popup retains draft after a rejected save", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+    await h.ui("form").fire("submit");
+
+    channel.receive({
+        type: "rejected",
+        sequence: 1,
+        message: "Invalid timestamp."
+    });
+
+    assert.equal(h.ui("title").value, "Synthetic event");
+    assert.equal(h.ui("description").value, "Synthetic description");
+    assert.equal(h.ui("submit").disabled, false);
+});
+
+test("Popup blocks duplicate pending submission", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    await h.ui("form").fire("submit");
+    await h.ui("form").fire("submit");
+
+    assert.equal(
+        channel.messages.filter(m => m.type === "add").length,
+        1
+    );
+});
+
+test("Popup ignores mismatched save acknowledgement", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+    await h.ui("form").fire("submit");
+
+    channel.receive({
+        type: "saved",
+        sequence: 2
+    });
+
+    assert.equal(h.ui("title").value, "Synthetic event");
+    assert.equal(h.ui("submit").disabled, true);
+});
+
+test("Popup clears saved fields but retains date and timezone", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+    await h.ui("form").fire("submit");
+
+    channel.receive({
+        type: "saved",
+        sequence: 1
+    });
+
+    assert.equal(h.ui("title").value, "");
+    assert.equal(h.ui("description").value, "");
+    assert.equal(h.ui("time").value, "");
+
+    assert.equal(h.ui("date").value, "2026-11-30");
+    assert.equal(h.ui("zone").value, "UTC");
+    assert.equal(h.ui("submit").disabled, false);
+});
+
+test("Popup prevents retry after uncertain save", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+    await h.ui("form").fire("submit");
+
+    channel.receive({
+        type: "uncertain",
+        sequence: 1
+    });
+
+    assert.equal(h.ui("title").value, "Synthetic event");
+    assert.equal(h.ui("submit").disabled, true);
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(
+        channel.messages.filter(m => m.type === "add").length,
+        1
+    );
+});
+
+test("Popup clears investigation data on session closure", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    channel.receive({ type: "close" });
+
+    assert.equal(h.ui("title").value, "");
+    assert.equal(h.ui("description").value, "");
+    assert.equal(h.ui("case").textContent, "");
+    assert.equal(h.ui("date").value, "");
+    assert.equal(h.ui("submit").disabled, true);
+
+    assert.equal(channel.closed, true);
+    assert.equal(h.closed(), true);
+});
