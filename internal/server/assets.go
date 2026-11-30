@@ -8,12 +8,19 @@ import (
 
 // Embed only explicitly approved frontend assets.
 //
-//go:embed web/index.html web/style.css web/app.js web/incidents.js web/storage.js
+//go:embed web/index.html web/style.css web/app.js web/incidents.js web/storage.js web/timeline.js
 var webAssets embed.FS
 
 // registerWebRoutes registers the public application
 // shell and its static frontend resources.
 func registerWebRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(
+		"GET /assets/timeline.js",
+		embeddedAssetHandler(
+			"web/timeline.js",
+			"text/javascript; charset=utf-8",
+		),
+	)
 	mux.HandleFunc(
 		"GET /{$}",
 		embeddedAssetHandler(

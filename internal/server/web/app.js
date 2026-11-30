@@ -1454,6 +1454,20 @@
                     "POST",
                     payload
                 );
+            },
+            async (path, method, payload) => {
+                if (sessionToken === null ||
+                    currentInvestigator === null ||
+                    profileUI.workspace.hidden) {
+                    throw new Error("Timeline session unavailable");
+                }
+
+                if (!/^\/api\/incidents\/[0-9a-f-]{36}\/(?:timeline|events(?:\/[0-9a-f-]{36})?)$/.test(path) ||
+                    !["GET", "POST", "PUT", "DELETE"].includes(method)) {
+                    throw new Error("Invalid timeline request");
+                }
+
+                return profileRequest(path, method, payload);
             }
         );
     } catch {

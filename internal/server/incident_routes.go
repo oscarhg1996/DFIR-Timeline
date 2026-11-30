@@ -73,4 +73,12 @@ func registerIncidentRoutes(
 			),
 		),
 	)
+
+	registerTimelineRoutes(
+		mux,
+		manager,
+		store,
+		profileStore,
+		expectedOrigin,
+	)
 }

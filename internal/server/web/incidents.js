@@ -969,7 +969,8 @@
         requestIncident,
         onUnauthorized,
         onBack,
-        requestUpdate
+        requestUpdate,
+        requestTimeline
     ) {
         const ids = {
             section: "incident-workspace",
@@ -1004,6 +1005,11 @@
         let generation = 0;
         let active = false;
 
+        const timeline = typeof requestTimeline === "function" &&
+            typeof window.createTimeline === "function"
+            ? window.createTimeline(requestTimeline, onUnauthorized)
+            : null;
+
         const editor = createMetadataEditor(
             requestUpdate,
             requestIncident,
@@ -1037,6 +1043,7 @@
             generation++;
             active = false;
             editor.reset();
+            timeline?.reset();
 
             ui.section.hidden = true;
             ui.content.hidden = true;
@@ -1174,6 +1181,7 @@
 
                 render(validated);
                 editor.load(validated);
+                void timeline?.show(identifier);
 
             } catch {
                 if (isCurrent()) {
@@ -1189,7 +1197,7 @@
                 return;
             }
 
-            if (editor.blocksNavigation()) {
+            if (editor.blocksNavigation() || timeline?.blocksNavigation()) {
                 ui.status.textContent =
                     "Resolve unsaved changes before leaving this investigation.";
                 return;
@@ -1203,7 +1211,9 @@
         return Object.freeze({
             show,
             reset,
-            blocksNavigation: editor.blocksNavigation
+            blocksNavigation: () =>
+                editor.blocksNavigation() ||
+                Boolean(timeline?.blocksNavigation())
         });
     }
 
@@ -2404,7 +2414,7 @@
         });
     }
 
-    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate, requestRestore) {
+    function createIncidentCatalog(requestCatalog, onUnauthorized, requestCreate, requestIncident, requestUpdate, requestRestore, requestTimeline) {
         const ui = {
             section: document.getElementById("incident-catalog"),
             refresh: document.getElementById("incident-refresh"),
@@ -2433,7 +2443,8 @@
             requestIncident,
             onUnauthorized,
             show,
-            requestUpdate
+            requestUpdate,
+            requestTimeline
         );
 
         const recovery = createRecoveryWorkspace(

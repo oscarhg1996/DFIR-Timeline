@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/assets/style.css">
     <script src="/assets/incidents.js" defer></script>
     <script src="/assets/storage.js" defer></script>
+    <script src="/assets/timeline.js" defer></script>
     <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -433,14 +434,121 @@
             </dl>
         </section>
 
-        <section class="incident-detail-panel">
-            <h3>Timeline</h3>
+        <section id="timeline-section"
+         class="incident-detail-panel" hidden>
 
-            <p class="muted">
-                Timeline event management will be introduced
-                in a future development milestone.
-            </p>
-        </section>
+    <h3>Timeline</h3>
+
+    <h4 id="timeline-mode">Add Timeline Event</h4>
+
+    <form id="timeline-form" method="post" autocomplete="off">
+
+        <div class="form-grid">
+            <div class="form-field">
+                <label for="timeline-date">Event date *</label>
+                <input id="timeline-date" type="date" required>
+            </div>
+
+            <div class="form-field">
+                <label for="timeline-time">Event time *</label>
+                <input id="timeline-time" type="text"
+                       placeholder="HH:MM:SS.123"
+                       maxlength="18" required>
+            </div>
+        </div>
+
+        <div class="form-field">
+            <label for="timeline-zone">Source timezone *</label>
+
+            <input id="timeline-zone" type="text"
+                   list="timeline-zones"
+                   maxlength="128" required>
+
+            <datalist id="timeline-zones">
+                <option value="UTC">
+                <option value="America/New_York">
+                <option value="America/Chicago">
+                <option value="America/Denver">
+                <option value="America/Los_Angeles">
+                <option value="Europe/London">
+                <option value="Europe/Paris">
+                <option value="Asia/Kolkata">
+                <option value="Asia/Tokyo">
+            </datalist>
+
+            <small class="muted">
+                Enter an IANA timezone or UTC offset.
+                Eastern time automatically accounts for DST.
+            </small>
+        </div>
+
+        <div class="form-field">
+            <label for="timeline-title">Event title *</label>
+            <input id="timeline-title" type="text"
+                   maxlength="250" required>
+        </div>
+
+        <details>
+            <summary>Optional event information</summary>
+
+            <div class="form-field">
+                <label for="timeline-description">Description</label>
+                <textarea id="timeline-description"
+                          rows="4" maxlength="20000"></textarea>
+            </div>
+
+            <div class="form-field">
+                <label for="timeline-source">Evidence source</label>
+                <input id="timeline-source" type="text" maxlength="250">
+            </div>
+
+            <div class="form-field">
+                <label for="timeline-offset">
+                    Explicit UTC offset (DST resolution)
+                </label>
+
+                <input id="timeline-offset" type="text"
+                       maxlength="6" placeholder="-04:00">
+
+                <small class="muted">
+                    Normally leave blank. Supply an offset when
+                    a local timestamp is ambiguous.
+                </small>
+            </div>
+
+            <label class="checkbox-field">
+                <input id="timeline-hidden" type="checkbox">
+                Hide from presentation
+            </label>
+        </details>
+
+        <div class="incident-form-actions">
+            <button id="timeline-submit" type="submit"
+                    class="primary-button" disabled>
+                Add Event
+            </button>
+
+            <button id="timeline-cancel" type="button"
+                    class="secondary-button" disabled>
+                Cancel / Clear Input
+            </button>
+
+            <button id="timeline-refresh" type="button"
+                    class="secondary-button" disabled>
+                Refresh Events
+            </button>
+        </div>
+    </form>
+
+    <p id="timeline-status" class="muted" role="status"></p>
+
+    <h3>Recorded Events</h3>
+
+    <ul id="timeline-list"
+        class="incident-list"
+        aria-label="Chronological timeline events"></ul>
+
+</section>
 
     </div>
 </section>
