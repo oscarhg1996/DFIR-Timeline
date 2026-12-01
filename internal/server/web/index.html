@@ -648,7 +648,37 @@
             </label>
         </details>
 
-        <div class="form-field evidence-field">
+        <details class="reference-field">
+    <summary>Evidence URL references</summary>
+
+    <div class="form-field">
+        <label for="timeline-reference-label">
+            Display label (optional)
+        </label>
+        <input id="timeline-reference-label"
+               type="text" maxlength="250"
+               autocomplete="off" disabled>
+    </div>
+
+    <div class="form-field">
+        <label for="timeline-reference-url">URL</label>
+        <input id="timeline-reference-url"
+               type="text" maxlength="2048"
+               inputmode="url"
+               placeholder="https://..."
+               autocomplete="off" disabled>
+    </div>
+
+    <button id="timeline-reference-add"
+            type="button"
+            class="secondary-button" disabled>
+        Add URL Reference
+    </button>
+
+    <ul id="timeline-reference-list"
+        class="evidence-list"></ul>
+</details>
+<div class="form-field evidence-field">
             <label for="timeline-files">Evidence attachments</label>
             <input id="timeline-files" type="file" multiple disabled>
             <small class="muted">

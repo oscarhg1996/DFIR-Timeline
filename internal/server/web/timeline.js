@@ -71,6 +71,255 @@
         return true;
     }
 
+
+    function referenceDestination(value) {
+        if (typeof value !== "string" ||
+            !/^https?:\/\//.test(value) ||
+            /[\s\\\p{Cc}\p{Cf}\uFFFD]/u.test(value)) {
+            return null;
+        }
+
+        try {
+            const decoded = decodeURIComponent(value);
+
+            if (/[\p{Cc}\p{Cf}\uFFFD]/u.test(decoded)) {
+                return null;
+            }
+
+            const length = encodeURIComponent(value)
+                .replace(/%[0-9A-F]{2}/g, "x").length;
+
+            if (length > 2048) return null;
+
+            const parsed = new URL(value);
+
+            if (!["https:", "http:"].includes(parsed.protocol) ||
+                !parsed.hostname ||
+                parsed.username ||
+                parsed.password) {
+                return null;
+            }
+
+            return parsed.href;
+        } catch {
+            return null;
+        }
+    }
+
+    function validReferences(values) {
+        if (!Array.isArray(values) ||
+            values.length > 20) {
+            return false;
+        }
+
+        const seen = new Set();
+
+        for (const reference of values) {
+            if (!reference ||
+                typeof reference !== "object" ||
+                typeof reference.url !== "string" ||
+                !referenceDestination(reference.url) ||
+                seen.has(reference.url) ||
+                Object.keys(reference).some(
+                    key => !["label", "url"].includes(key)
+                )) {
+                return false;
+            }
+
+            const label = reference.label === undefined
+                ? "" : reference.label;
+
+            if (typeof label !== "string" ||
+                label.trim() !== label ||
+                Array.from(label).length > 250 ||
+                /[\p{Cc}\p{Cf}\uFFFD]/u.test(label)) {
+                return false;
+            }
+
+            seen.add(reference.url);
+        }
+
+        return true;
+    }
+
+    function createReferenceDraft(prefix, onDirty, onMessage) {
+        const label = document.getElementById(
+            prefix + "-reference-label"
+        );
+
+        const url = document.getElementById(
+            prefix + "-reference-url"
+        );
+
+        const add = document.getElementById(
+            prefix + "-reference-add"
+        );
+
+        const list = document.getElementById(
+            prefix + "-reference-list"
+        );
+
+        let values = [];
+        let enabled = false;
+        let editing = -1;
+
+        function hasDraft() {
+            return Boolean(label.value.trim() ||
+                url.value.trim() || editing !== -1);
+        }
+
+        function clearFields() {
+            label.value = "";
+            url.value = "";
+            editing = -1;
+            add.textContent = "Add URL Reference";
+        }
+
+        function setEnabled(value) {
+            enabled = value;
+
+            label.disabled = !enabled;
+            url.disabled = !enabled;
+            add.disabled = !enabled;
+
+            for (const button of
+                list.querySelectorAll("button")) {
+                button.disabled = !enabled;
+            }
+        }
+
+        function render() {
+            list.replaceChildren();
+
+            for (let i = 0; i < values.length; i++) {
+                const reference = values[i];
+                const item = document.createElement("li");
+                const text = document.createElement("span");
+                const actions = document.createElement("div");
+
+                text.textContent = reference.label
+                    ? reference.label + " | " + reference.url
+                    : reference.url;
+
+                actions.classList.add("reference-actions");
+
+                const edit = document.createElement("button");
+                edit.type = "button";
+                edit.classList.add("secondary-button");
+                edit.textContent = "Edit";
+
+                edit.addEventListener("click", () => {
+                    if (!enabled) return;
+
+                    if (hasDraft()) {
+                        onMessage(
+                            "Finish the current URL reference first."
+                        );
+                        return;
+                    }
+
+                    editing = i;
+                    label.value = reference.label || "";
+                    url.value = reference.url;
+                    add.textContent = "Update URL Reference";
+
+                    onDirty();
+                });
+
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.classList.add("secondary-button");
+                remove.textContent = "Remove";
+
+                remove.addEventListener("click", () => {
+                    if (!enabled) return;
+
+                    if (editing !== -1) {
+                        onMessage(
+                            "Finish the current URL edit first."
+                        );
+                        return;
+                    }
+
+                    values.splice(i, 1);
+
+                    render();
+                    onDirty();
+                });
+
+                actions.append(edit, remove);
+                item.append(text, actions);
+                list.append(item);
+            }
+
+            setEnabled(enabled);
+        }
+
+        for (const field of [label, url]) {
+            field.addEventListener("input", onDirty);
+        }
+
+        add.addEventListener("click", () => {
+            if (!enabled) return;
+
+            const reference = {
+                url: url.value.trim(),
+                label: label.value.trim()
+            };
+
+            if (!reference.label) {
+                delete reference.label;
+            }
+
+            const next = values.map(value => ({ ...value }));
+
+            if (editing === -1) {
+                next.push(reference);
+            } else {
+                next[editing] = reference;
+            }
+
+            if (!validReferences(next)) {
+                onMessage(
+                    "Enter a valid HTTP or HTTPS URL. " +
+                    "Maximum 20 unique references per event."
+                );
+                return;
+            }
+
+            values = next;
+            clearFields();
+            render();
+            onDirty();
+        });
+
+        return {
+            setEnabled,
+
+            reset(references = []) {
+                values = references.map(
+                    reference => ({ ...reference })
+                );
+
+                clearFields();
+                render();
+            },
+
+            read() {
+                if (hasDraft()) {
+                    onMessage(
+                        "Add or update the pending URL reference " +
+                        "before saving the event."
+                    );
+                    return null;
+                }
+
+                return values.map(
+                    reference => ({ ...reference })
+                );
+            }
+        };
+    }
     function createTimeline(
         request,
         onUnauthorized,
@@ -115,6 +364,15 @@
         let presentationIndex = 0;
 
         let quickConnection = null;
+
+        const referenceDraft = createReferenceDraft(
+            "timeline",
+            () => {
+                dirty = true;
+                controls();
+            },
+            value => message(value)
+        );
 
         const fileInput =
             document.getElementById("timeline-files");
@@ -388,6 +646,10 @@
                     metadataBlocksNavigation() ||
                     !baseline ||
                     !validQuickEvent(data.event) ||
+                    !validReferences(
+                        data.references === undefined
+                            ? [] : data.references
+                    ) ||
                     !validFiles(
                         data.files === undefined ? [] : data.files
                     )) {
@@ -406,6 +668,9 @@
                 const event = data.event;
 
                 const payload = {
+                    ...(data.references?.length
+                        ? { references: data.references }
+                        : {}),
                     ...versionFields(),
                     date: event.date,
                     time: event.time,
@@ -744,6 +1009,12 @@
                     event.evidence_source,
                     ...(event.attachments || []).map(
                         attachment => attachment.original_name
+                    ),
+                    ...(event.references || []).flatMap(
+                        reference => [
+                            reference.label || "",
+                            reference.url
+                        ]
                     )
                 ].some(value =>
                     value.toLowerCase().includes(query)
@@ -988,6 +1259,58 @@
             return button;
         }
 
+        function referenceButton(event, reference) {
+            const button = document.createElement("button");
+
+            button.type = "button";
+            button.classList.add("secondary-button");
+            button.textContent = reference.label || reference.url;
+            button.title = reference.url;
+
+            button.addEventListener("click", () => {
+                if (!identifier || !baseline ||
+                    pending || blocked || dirty ||
+                    timezonePending ||
+                    metadataBlocksNavigation() ||
+                    !baseline.events.includes(event) ||
+                    !event.references?.includes(reference) ||
+                    !["analyst", "presenter"].includes(view) ||
+                    (view === "presenter" &&
+                     event.hidden_from_presentation)) {
+                    return;
+                }
+
+                const destination =
+                    referenceDestination(reference.url);
+
+                if (!destination) {
+                    message("Invalid evidence URL.");
+                    return;
+                }
+
+                if (!window.confirm(
+                    "Open external evidence URL?\n\n" +
+                    destination +
+                    "\n\nYour browser may connect to an external " +
+                    "service. Open only trusted destinations."
+                )) {
+                    return;
+                }
+
+                try {
+                    window.open(
+                        destination,
+                        "_blank",
+                        "noopener,noreferrer"
+                    );
+                } catch {
+                    message("Unable to open the evidence URL.");
+                }
+            });
+
+            return button;
+        }
+
         function clearPresentationEvidence() {
             const section = document.getElementById(
                 "timeline-present-evidence"
@@ -1041,7 +1364,30 @@
                 list.append(item);
             }
 
-            section.hidden = attachments.length === 0;
+            const references = event.references || [];
+
+            for (const reference of references) {
+                const item = document.createElement("li");
+
+                item.classList.add(
+                    "presenter-evidence-reference"
+                );
+
+                const button = referenceButton(
+                    event, reference
+                );
+
+                button.classList.add(
+                    "presenter-evidence-button"
+                );
+
+                item.append(button);
+                list.append(item);
+            }
+
+            section.hidden =
+                attachments.length === 0 &&
+                references.length === 0;
         }
 
         function clearPresentation() {
@@ -1437,7 +1783,8 @@ presentation.previous.disabled =
                     ["hidden_from_presentation", "Presentation visibility"],
                     ["presentation_color", "Presentation marker color"],
                     ["timestamp", "Source timestamp"],
-                    ["attachments", "Evidence attachments"]
+                    ["attachments", "Evidence attachments"],
+                    ["references", "Evidence URL references"]
                 ];
 
                 const changes = document.createElement("details");
@@ -1664,6 +2011,8 @@ presentation.previous.disabled =
                 }
             }
 
+            referenceDraft.setEnabled(available);
+
             ui.submit.disabled = !available;
             ui.cancel.disabled = pending ||
                 (blocked && !reviewed);
@@ -1696,6 +2045,7 @@ presentation.previous.disabled =
         }
 
         function clearForm(keepPreferences = true) {
+            referenceDraft.reset();
             selected = null;
             pendingFiles = [];
             retainedAttachments = [];
@@ -1773,6 +2123,8 @@ presentation.previous.disabled =
                     typeof event.description !== "string" ||
                     typeof event.evidence_source !== "string" ||
                     !validAttachments(event.attachments) ||
+                    (event.references !== undefined &&
+                     !validReferences(event.references)) ||
                     (event.presentation_color !== undefined &&
                      event.presentation_color !== "" &&
                      (typeof event.presentation_color !== "string" ||
@@ -1876,6 +2228,8 @@ presentation.previous.disabled =
 
             selected = event;
 
+            referenceDraft.reset(event.references || []);
+
             retainedAttachments = [
                 ...(event.attachments || [])
             ];
@@ -1904,6 +2258,11 @@ presentation.previous.disabled =
             );
 
             controls();
+
+            ui.mode.scrollIntoView?.({
+                behavior: "instant",
+                block: "start"
+            });
         }
 
         function render() {
@@ -2048,6 +2407,47 @@ presentation.previous.disabled =
                     }
 
                     item.append(evidence);
+                }
+
+                if (event.references?.length) {
+                    const references = document.createElement("details");
+                    const summary = document.createElement("summary");
+
+                    summary.textContent =
+                        "Evidence URL references (" +
+                        event.references.length + ")";
+
+                    references.append(summary);
+
+                    for (const reference of event.references) {
+                        const row = document.createElement("div");
+
+                        row.classList.add("stored-reference");
+
+                        const button = referenceButton(
+                            event, reference
+                        );
+
+                        row.append(button);
+
+                        if (reference.label) {
+                            const destination =
+                                document.createElement("p");
+
+                            destination.classList.add(
+                                "muted", "reference-destination"
+                            );
+
+                            destination.textContent =
+                                reference.url;
+
+                            row.append(destination);
+                        }
+
+                        references.append(row);
+                    }
+
+                    item.append(references);
                 }
 
                 ui.list.append(item);
@@ -2243,6 +2643,10 @@ presentation.previous.disabled =
 
             if (pending || blocked || timezonePending || !baseline) return;
 
+            const references = referenceDraft.read();
+
+            if (references === null) return;
+
             const payload = {
                 ...versionFields(),
                 date: ui.date.value,
@@ -2262,6 +2666,10 @@ presentation.previous.disabled =
                 !payload.timezone || !payload.title) {
                 message("Date, time, timezone and title are required.");
                 return;
+            }
+
+            if (selected || references.length) {
+                payload.references = references;
             }
 
             let path = eventPath();

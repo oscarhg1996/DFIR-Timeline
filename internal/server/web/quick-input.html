@@ -97,7 +97,37 @@
                 Hide from presentation
             </label>
 
-            <div class="form-field evidence-field">
+            <details class="reference-field">
+    <summary>Evidence URL references</summary>
+
+    <div class="form-field">
+        <label for="quick-reference-label">
+            Display label (optional)
+        </label>
+        <input id="quick-reference-label"
+               type="text" maxlength="250"
+               autocomplete="off" disabled>
+    </div>
+
+    <div class="form-field">
+        <label for="quick-reference-url">URL</label>
+        <input id="quick-reference-url"
+               type="text" maxlength="2048"
+               inputmode="url"
+               placeholder="https://..."
+               autocomplete="off" disabled>
+    </div>
+
+    <button id="quick-reference-add"
+            type="button"
+            class="secondary-button" disabled>
+        Add URL Reference
+    </button>
+
+    <ul id="quick-reference-list"
+        class="evidence-list"></ul>
+</details>
+<div class="form-field evidence-field">
                 <label for="quick-files">Evidence attachments</label>
                 <input id="quick-files" type="file"
                        multiple disabled>

@@ -1359,3 +1359,41 @@ body.quick-input-window {
 .presenter-evidence-button:hover {
     opacity: 0.75;
 }
+
+/* Evidence URL references */
+
+.reference-field {
+    margin: 10px 0;
+    min-width: 0;
+}
+
+.reference-field summary {
+    cursor: pointer;
+    margin-bottom: 8px;
+}
+
+.reference-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.stored-reference {
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.stored-reference button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    text-align: left;
+    color: #93c5fd;
+}
+
+.reference-destination {
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+    margin: 4px 0 8px;
+}

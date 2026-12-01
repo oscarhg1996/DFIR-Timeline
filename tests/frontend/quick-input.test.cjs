@@ -161,6 +161,7 @@ function harness(options = {}) {
             }
         },
 
+        URL,
         File,
         BroadcastChannel: MockChannel,
         setInterval: () => 1,
@@ -541,4 +542,179 @@ test("Popup clears evidence on pagehide", async () => {
     assert.equal(h.ui("files").disabled, true);
     assert.equal(channel.closed, true);
     assert.equal(h.ui("case").textContent, "");
+});
+
+test("Popup submits evidence URL references", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    h.ui("reference-label").value = "Synthetic investigation";
+    h.ui("reference-url").value = "https://example.com/case/1";
+
+    await h.ui("reference-add").fire("click");
+
+    assert.equal(
+        h.ui("reference-list").children.length, 1
+    );
+
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    assert.ok(submission);
+    assert.equal(submission.references.length, 1);
+
+    assert.equal(
+        submission.references[0].label,
+        "Synthetic investigation"
+    );
+
+    assert.equal(
+        submission.references[0].url,
+        "https://example.com/case/1"
+    );
+
+    channel.receive({
+        type: "saved",
+        sequence: submission.sequence
+    });
+
+    assert.equal(
+        h.ui("reference-list").children.length, 0
+    );
+});
+
+test("Popup rejects unsafe evidence URL schemes", async () => {
+    const h = harness();
+    connect(h);
+
+    for (const url of [
+        "javascript:alert(1)",
+        "file:///C:/Windows",
+        "data:text/html,test",
+        "https://user:password@example.com"
+    ]) {
+        h.ui("reference-url").value = url;
+
+        await h.ui("reference-add").fire("click");
+
+        assert.equal(
+            h.ui("reference-list").children.length, 0
+        );
+
+        assert.match(
+            h.ui("status").textContent,
+            /Enter a valid HTTP or HTTPS URL/
+        );
+    }
+});
+
+test("Popup retains URL references after rejection", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    h.ui("reference-url").value = "https://example.com";
+
+    await h.ui("reference-add").fire("click");
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    channel.receive({
+        type: "rejected",
+        sequence: submission.sequence,
+        message: "Synthetic rejection"
+    });
+
+    assert.equal(
+        h.ui("reference-list").children.length, 1
+    );
+
+    assert.equal(h.ui("reference-add").disabled, false);
+});
+
+test("Popup prevents losing unadded URL input", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    h.ui("reference-url").value = "https://example.com";
+
+    await h.ui("form").fire("submit");
+
+    assert.equal(
+        channel.messages.filter(
+            message => message.type === "add"
+        ).length,
+        0
+    );
+
+    assert.match(
+        h.ui("status").textContent,
+        /pending URL reference/
+    );
+});
+
+test("Popup edits and removes URL references", async () => {
+    const h = harness();
+    connect(h);
+
+    h.ui("reference-url").value = "https://example.com/old";
+
+    await h.ui("reference-add").fire("click");
+
+    const buttons = h.ui("reference-list")
+        .querySelectorAll("button");
+
+    await buttons[0].fire("click");
+
+    assert.equal(
+        h.ui("reference-url").value,
+        "https://example.com/old"
+    );
+
+    h.ui("reference-url").value =
+        "https://example.com/updated";
+
+    await h.ui("reference-add").fire("click");
+
+    assert.equal(
+        h.ui("reference-list").children.length, 1
+    );
+
+    const updatedButtons = h.ui("reference-list")
+        .querySelectorAll("button");
+
+    await updatedButtons[1].fire("click");
+
+    assert.equal(
+        h.ui("reference-list").children.length, 0
+    );
+});
+
+test("Popup clears URL references on session closure", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    h.ui("reference-url").value = "https://example.com";
+
+    await h.ui("reference-add").fire("click");
+
+    channel.receive({ type: "close" });
+
+    assert.equal(
+        h.ui("reference-list").children.length, 0
+    );
+
+    assert.equal(h.ui("reference-url").value, "");
+    assert.equal(h.ui("reference-add").disabled, true);
 });

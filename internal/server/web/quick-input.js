@@ -1,6 +1,255 @@
 "use strict";
 
 (() => {
+
+    function referenceDestination(value) {
+        if (typeof value !== "string" ||
+            !/^https?:\/\//.test(value) ||
+            /[\s\\\p{Cc}\p{Cf}\uFFFD]/u.test(value)) {
+            return null;
+        }
+
+        try {
+            const decoded = decodeURIComponent(value);
+
+            if (/[\p{Cc}\p{Cf}\uFFFD]/u.test(decoded)) {
+                return null;
+            }
+
+            const length = encodeURIComponent(value)
+                .replace(/%[0-9A-F]{2}/g, "x").length;
+
+            if (length > 2048) return null;
+
+            const parsed = new URL(value);
+
+            if (!["https:", "http:"].includes(parsed.protocol) ||
+                !parsed.hostname ||
+                parsed.username ||
+                parsed.password) {
+                return null;
+            }
+
+            return parsed.href;
+        } catch {
+            return null;
+        }
+    }
+
+    function validReferences(values) {
+        if (!Array.isArray(values) ||
+            values.length > 20) {
+            return false;
+        }
+
+        const seen = new Set();
+
+        for (const reference of values) {
+            if (!reference ||
+                typeof reference !== "object" ||
+                typeof reference.url !== "string" ||
+                !referenceDestination(reference.url) ||
+                seen.has(reference.url) ||
+                Object.keys(reference).some(
+                    key => !["label", "url"].includes(key)
+                )) {
+                return false;
+            }
+
+            const label = reference.label === undefined
+                ? "" : reference.label;
+
+            if (typeof label !== "string" ||
+                label.trim() !== label ||
+                Array.from(label).length > 250 ||
+                /[\p{Cc}\p{Cf}\uFFFD]/u.test(label)) {
+                return false;
+            }
+
+            seen.add(reference.url);
+        }
+
+        return true;
+    }
+
+    function createReferenceDraft(prefix, onDirty, onMessage) {
+        const label = document.getElementById(
+            prefix + "-reference-label"
+        );
+
+        const url = document.getElementById(
+            prefix + "-reference-url"
+        );
+
+        const add = document.getElementById(
+            prefix + "-reference-add"
+        );
+
+        const list = document.getElementById(
+            prefix + "-reference-list"
+        );
+
+        let values = [];
+        let enabled = false;
+        let editing = -1;
+
+        function hasDraft() {
+            return Boolean(label.value.trim() ||
+                url.value.trim() || editing !== -1);
+        }
+
+        function clearFields() {
+            label.value = "";
+            url.value = "";
+            editing = -1;
+            add.textContent = "Add URL Reference";
+        }
+
+        function setEnabled(value) {
+            enabled = value;
+
+            label.disabled = !enabled;
+            url.disabled = !enabled;
+            add.disabled = !enabled;
+
+            for (const button of
+                list.querySelectorAll("button")) {
+                button.disabled = !enabled;
+            }
+        }
+
+        function render() {
+            list.replaceChildren();
+
+            for (let i = 0; i < values.length; i++) {
+                const reference = values[i];
+                const item = document.createElement("li");
+                const text = document.createElement("span");
+                const actions = document.createElement("div");
+
+                text.textContent = reference.label
+                    ? reference.label + " | " + reference.url
+                    : reference.url;
+
+                actions.classList.add("reference-actions");
+
+                const edit = document.createElement("button");
+                edit.type = "button";
+                edit.classList.add("secondary-button");
+                edit.textContent = "Edit";
+
+                edit.addEventListener("click", () => {
+                    if (!enabled) return;
+
+                    if (hasDraft()) {
+                        onMessage(
+                            "Finish the current URL reference first."
+                        );
+                        return;
+                    }
+
+                    editing = i;
+                    label.value = reference.label || "";
+                    url.value = reference.url;
+                    add.textContent = "Update URL Reference";
+
+                    onDirty();
+                });
+
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.classList.add("secondary-button");
+                remove.textContent = "Remove";
+
+                remove.addEventListener("click", () => {
+                    if (!enabled) return;
+
+                    if (editing !== -1) {
+                        onMessage(
+                            "Finish the current URL edit first."
+                        );
+                        return;
+                    }
+
+                    values.splice(i, 1);
+
+                    render();
+                    onDirty();
+                });
+
+                actions.append(edit, remove);
+                item.append(text, actions);
+                list.append(item);
+            }
+
+            setEnabled(enabled);
+        }
+
+        for (const field of [label, url]) {
+            field.addEventListener("input", onDirty);
+        }
+
+        add.addEventListener("click", () => {
+            if (!enabled) return;
+
+            const reference = {
+                url: url.value.trim(),
+                label: label.value.trim()
+            };
+
+            if (!reference.label) {
+                delete reference.label;
+            }
+
+            const next = values.map(value => ({ ...value }));
+
+            if (editing === -1) {
+                next.push(reference);
+            } else {
+                next[editing] = reference;
+            }
+
+            if (!validReferences(next)) {
+                onMessage(
+                    "Enter a valid HTTP or HTTPS URL. " +
+                    "Maximum 20 unique references per event."
+                );
+                return;
+            }
+
+            values = next;
+            clearFields();
+            render();
+            onDirty();
+        });
+
+        return {
+            setEnabled,
+
+            reset(references = []) {
+                values = references.map(
+                    reference => ({ ...reference })
+                );
+
+                clearFields();
+                render();
+            },
+
+            read() {
+                if (hasDraft()) {
+                    onMessage(
+                        "Add or update the pending URL reference " +
+                        "before saving the event."
+                    );
+                    return null;
+                }
+
+                return values.map(
+                    reference => ({ ...reference })
+                );
+            }
+        };
+    }
     const names = [
         "case", "form", "date", "time", "zone",
         "title", "description", "source",
@@ -51,6 +300,12 @@
         document.getElementById("quick-attachments");
 
     let selectedFiles = [];
+
+    const referenceDraft = createReferenceDraft(
+        "quick",
+        () => { dirty = true; },
+        value => { ui.status.textContent = value; }
+    );
 
     function validFiles(files) {
         let total = 0;
@@ -180,10 +435,13 @@
             }
         }
 
+        referenceDraft.setEnabled(!disabled && !uncertain);
+
         ui.submit.disabled = disabled || uncertain;
     }
 
     function clearInput(all = false) {
+        referenceDraft.reset();
         selectedFiles = [];
 
         if (fileInput) fileInput.value = "";
@@ -346,6 +604,10 @@
             return;
         }
 
+        const references = referenceDraft.read();
+
+        if (references === null) return;
+
         pending = true;
         pendingSince = Date.now();
         sequence++;
@@ -357,6 +619,7 @@
         channel.postMessage({
             type: "add",
             sequence,
+            ...(references.length ? { references } : {}),
             ...(selectedFiles.length ? {
                 files: selectedFiles
             } : {}),
