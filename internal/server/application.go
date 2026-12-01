@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/tagbank"
 	"net"
 	"net/http"
 )
@@ -86,6 +87,17 @@ func newWorkspaceApplicationServer(
 			options[0],
 			manager,
 			incidentStore,
+		)
+
+		if err != nil {
+			manager.shutdown()
+			return nil, err
+		}
+	}
+
+	if settings != nil {
+		settings.tags, err = tagbank.NewStore(
+			options[0].ConfigDirectory,
 		)
 
 		if err != nil {

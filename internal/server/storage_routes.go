@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/tagbank"
 	"net/http"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
@@ -12,6 +13,7 @@ import (
 const maxStorageRequestSize = 4096
 
 type storageSettings struct {
+	tags      *tagbank.Store
 	restart   *restartCoordinator
 	selection *storageSelectionController
 

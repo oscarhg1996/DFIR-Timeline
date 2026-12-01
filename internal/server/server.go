@@ -94,6 +94,13 @@ func newWorkspaceSessionServer(
 	}
 
 	if len(settings) == 1 && settings[0] != nil {
+		registerTagRoutes(
+			mux,
+			manager,
+			settings[0].tags,
+			"http://"+expectedHost,
+		)
+
 		registerStorageRoutes(
 			mux,
 			manager,

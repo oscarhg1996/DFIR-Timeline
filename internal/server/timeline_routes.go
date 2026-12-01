@@ -21,6 +21,7 @@ var timelineIDPattern = regexp.MustCompile(
 )
 
 type timelineEventRequest struct {
+	Tags                   []string             `json:"tags"`
 	References             []timeline.Reference `json:"references"`
 	RetainedAttachmentIDs  []string             `json:"retained_attachment_ids"`
 	PresentationColor      *string              `json:"presentation_color"`
@@ -127,6 +128,11 @@ func writeTimelineError(
 		status = http.StatusBadRequest
 		code = "invalid_event"
 		message = "Review the event fields and source timestamp."
+
+	case errors.Is(err, timeline.ErrInvalidTag):
+		status = http.StatusBadRequest
+		code = "invalid_tag"
+		message = "Review the assigned event tags."
 
 	case errors.Is(err, timeline.ErrInvalidReference):
 		status = http.StatusBadRequest
@@ -288,7 +294,7 @@ func registerTimelineRoutes(
 				"date", "time", "timezone",
 				"utc_offset", "title", "description",
 				"evidence_source",
-				"references",
+				"references", "tags",
 				"hidden_from_presentation",
 				"presentation_color",
 			)
@@ -425,7 +431,13 @@ func registerTimelineRoutes(
 			return
 		}
 
+		if err := timeline.ValidateTags(request.Tags); err != nil {
+			writeTimelineError(w, err)
+			return
+		}
+
 		input := timeline.EventInput{
+			Tags:              request.Tags,
 			References:        request.References,
 			PresentationColor: request.PresentationColor,
 			Timestamp: timeline.TimestampInput{
