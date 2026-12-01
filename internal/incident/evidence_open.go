@@ -48,7 +48,7 @@ func (s *Store) OpenEvidenceByID(
 		eventID,
 		attachmentID,
 		expectedVersion,
-		func(root *os.Root, attachment timeline.Attachment) error {
+		func(root *os.Root, attachment timeline.Attachment, verified *os.File) error {
 			if !reveal &&
 				!permittedEvidenceExtension(attachment.OriginalName) {
 				return ErrEvidenceOpenBlocked
@@ -69,13 +69,25 @@ func (s *Store) OpenEvidenceByID(
 				return ErrEvidenceOpenFailed
 			}
 
-			// Check the path used by the native launcher
-			// against the file inside the investigation root.
-			stored, err := root.Lstat(
-				filepath.FromSlash(relative),
-			)
+			// Resolve the destination against the verified file,
+			// not merely another independent filesystem lookup.
+			if authorized == nil || !authorized() {
+				return ErrEvidenceAccessExpired
+			}
 
-			if err != nil {
+			verifiedInfo, err := verified.Stat()
+
+			if err != nil ||
+				!verifiedInfo.Mode().IsRegular() ||
+				verifiedInfo.Size() != attachment.Size {
+				return ErrEvidenceIntegrity
+			}
+
+			stored, err := root.Lstat(filepath.FromSlash(relative))
+
+			if err != nil ||
+				!stored.Mode().IsRegular() ||
+				!os.SameFile(verifiedInfo, stored) {
 				return ErrEvidenceIntegrity
 			}
 
@@ -83,7 +95,8 @@ func (s *Store) OpenEvidenceByID(
 
 			if err != nil ||
 				!actual.Mode().IsRegular() ||
-				!os.SameFile(stored, actual) {
+				!os.SameFile(verifiedInfo, actual) ||
+				actual.Size() != attachment.Size {
 				return ErrEvidenceIntegrity
 			}
 
@@ -91,8 +104,7 @@ func (s *Store) OpenEvidenceByID(
 				target = filepath.Dir(target)
 			}
 
-			// Revalidate immediately before the native action.
-			if authorized == nil || !authorized() {
+			if !authorized() {
 				return ErrEvidenceAccessExpired
 			}
 

@@ -158,6 +158,16 @@ func verifyEvidence(
 	root *os.Root,
 	attachment timeline.Attachment,
 ) error {
+	return withVerifiedEvidenceFile(root, attachment, nil)
+}
+
+// Keep the verified file and its containing roots open
+// until the authorized operation has completed.
+func withVerifiedEvidenceFile(
+	root *os.Root,
+	attachment timeline.Attachment,
+	action func(*os.File) error,
+) error {
 	if err := attachment.Validate(); err != nil {
 		return err
 	}
@@ -220,6 +230,20 @@ func verifyEvidence(
 	if size != attachment.Size ||
 		hex.EncodeToString(digest.Sum(nil)) != attachment.SHA256 {
 		return timeline.ErrInvalidAttachment
+	}
+
+	finalInfo, err := file.Stat()
+
+	if err != nil ||
+		!finalInfo.Mode().IsRegular() ||
+		!os.SameFile(opened, finalInfo) ||
+		finalInfo.Size() != attachment.Size ||
+		!finalInfo.ModTime().Equal(opened.ModTime()) {
+		return timeline.ErrInvalidAttachment
+	}
+
+	if action != nil {
+		return action(file)
 	}
 
 	return nil

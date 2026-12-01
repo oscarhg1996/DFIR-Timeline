@@ -314,3 +314,95 @@ func TestEvidenceRejectsSymlinkDirectory(t *testing.T) {
 		t.Fatal("evidence escaped investigation boundary")
 	}
 }
+
+func TestEvidenceVerifiedHandle(t *testing.T) {
+	root := evidenceTestRoot(t)
+
+	attachment, err := copyEvidence(
+		root,
+		"Evidence.txt",
+		strings.NewReader("original"),
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	calls := 0
+
+	err = withVerifiedEvidenceFile(
+		root,
+		attachment,
+		func(file *os.File) error {
+			calls++
+
+			info, err := file.Stat()
+
+			if err != nil {
+				return err
+			}
+
+			relative, err := attachment.RelativePath()
+
+			if err != nil {
+				return err
+			}
+
+			stored, err := root.Lstat(
+				filepath.FromSlash(relative),
+			)
+
+			if err != nil {
+				return err
+			}
+
+			if !os.SameFile(info, stored) {
+				t.Error("verified file identity differs")
+			}
+
+			if info.Size() != attachment.Size {
+				t.Error("verified file size differs")
+			}
+
+			return nil
+		},
+	)
+
+	if err != nil || calls != 1 {
+		t.Fatalf(
+			"verified callback failed: calls=%d err=%v",
+			calls, err,
+		)
+	}
+
+	relative, err := attachment.RelativePath()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := root.WriteFile(
+		filepath.FromSlash(relative),
+		[]byte("modified"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	err = withVerifiedEvidenceFile(
+		root,
+		attachment,
+		func(file *os.File) error {
+			calls++
+			return nil
+		},
+	)
+
+	if err == nil {
+		t.Fatal("modified evidence was accepted")
+	}
+
+	if calls != 1 {
+		t.Fatal("compromised evidence reached callback")
+	}
+}

@@ -26,7 +26,7 @@ func (s *Store) withVerifiedEvidence(
 	eventID string,
 	attachmentID string,
 	expectedVersion string,
-	action func(*os.Root, timeline.Attachment) error,
+	action func(*os.Root, timeline.Attachment, *os.File) error,
 ) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,19 +68,25 @@ func (s *Store) withVerifiedEvidence(
 				continue
 			}
 
-			if err := verifyEvidence(
-				root, attachment,
-			); err != nil {
-				return errors.Join(
-					ErrEvidenceIntegrity, err,
-				)
+			var actionErr error
+
+			err := withVerifiedEvidenceFile(
+				root,
+				attachment,
+				func(file *os.File) error {
+					if action != nil {
+						actionErr = action(root, attachment, file)
+					}
+
+					return nil
+				},
+			)
+
+			if err != nil {
+				return errors.Join(ErrEvidenceIntegrity, err)
 			}
 
-			if action != nil {
-				return action(root, attachment)
-			}
-
-			return nil
+			return actionErr
 		}
 
 		return ErrEvidenceNotFound
