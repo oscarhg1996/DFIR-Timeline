@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -55,6 +56,29 @@ func ValidReferenceURL(value string) bool {
 		return false
 	}
 
+	if strings.HasSuffix(parsed.Host, ":") {
+		return false
+	}
+
+	if port := parsed.Port(); port != "" {
+		number, err := strconv.Atoi(port)
+
+		if err != nil || number < 1 || number > 65535 {
+			return false
+		}
+	}
+
+	// Reject escaped authority components that could
+	// be interpreted differently by a web browser.
+	authority := strings.SplitN(value, "://", 2)[1]
+	authority = strings.SplitN(authority, "/", 2)[0]
+	authority = strings.SplitN(authority, "?", 2)[0]
+	authority = strings.SplitN(authority, "#", 2)[0]
+
+	if strings.Contains(authority, "%") {
+		return false
+	}
+
 	if parsed.Scheme != "https" &&
 		parsed.Scheme != "http" {
 		return false
@@ -69,7 +93,8 @@ func ValidReferenceURL(value string) bool {
 	}
 
 	for _, char := range decoded {
-		if unicode.IsControl(char) ||
+		if char == '\\' ||
+			unicode.IsControl(char) ||
 			unicode.Is(unicode.Cf, char) ||
 			char == '\ufffd' {
 			return false

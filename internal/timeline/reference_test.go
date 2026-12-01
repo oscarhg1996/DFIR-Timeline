@@ -132,3 +132,38 @@ func TestReferenceCloneIsolation(t *testing.T) {
 		t.Fatal("reference change not detected")
 	}
 }
+
+func TestReferenceURLAuthorityHardening(t *testing.T) {
+	blocked := []string{
+		"https://example.com:99999/",
+		"https://example.com:65536/",
+		"https://example.com:0/",
+		"https://example.com:/",
+		"https://example.com:abc/",
+		"https://example.com/%5c",
+		"https://example.com/%5C",
+		"https://%65xample.com/",
+		"https://example.com%2foutside/",
+	}
+
+	for _, value := range blocked {
+		if ValidReferenceURL(value) {
+			t.Errorf("ambiguous URL accepted: %q", value)
+		}
+	}
+
+	allowed := []string{
+		"https://example.com:443/",
+		"http://example.com:80/",
+		"https://example.com:65535/",
+		"https://example.com/path?q=event%20one",
+		"https://192.168.1.10:8443/",
+		"https://[::1]:8443/",
+	}
+
+	for _, value := range allowed {
+		if !ValidReferenceURL(value) {
+			t.Errorf("valid URL rejected: %q", value)
+		}
+	}
+}

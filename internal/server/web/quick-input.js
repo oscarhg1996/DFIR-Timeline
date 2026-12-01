@@ -21,7 +21,21 @@
 
             if (length > 2048) return null;
 
+            const authority = value
+                .split("://")[1]
+                .split(/[/?#]/)[0];
+
+            if (authority.includes("%") ||
+                authority.endsWith(":") ||
+                decoded.includes("\\")) {
+                return null;
+            }
+
             const parsed = new URL(value);
+
+            if (parsed.port === "0") {
+                return null;
+            }
 
             if (!["https:", "http:"].includes(parsed.protocol) ||
                 !parsed.hostname ||
