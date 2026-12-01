@@ -1330,3 +1330,32 @@ body.quick-input-window {
     max-width: 100%;
     overflow-wrap: anywhere;
 }
+
+/* Native evidence actions */
+
+.evidence-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0 14px;
+}
+
+.evidence-actions button {
+    font-size: 0.8rem;
+    padding: 5px 9px;
+}
+
+.presenter-evidence-button {
+    color: inherit;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+}
+
+.presenter-evidence-button:hover {
+    opacity: 0.75;
+}

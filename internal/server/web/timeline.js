@@ -868,6 +868,126 @@
             }
         }
 
+        let evidenceActionPending = false;
+
+        async function accessEvidence(event, attachment, action) {
+            if (evidenceActionPending ||
+                pending || blocked || dirty || timezonePending ||
+                !identifier || !baseline ||
+                metadataBlocksNavigation() ||
+                !baseline.events.includes(event) ||
+                !event.attachments?.includes(attachment) ||
+                !["verify", "open", "reveal"].includes(action)) {
+                return;
+            }
+
+            if (view === "presenter" &&
+                event.hidden_from_presentation) {
+                return;
+            }
+
+            if (action === "open" && !window.confirm(
+                "Open stored evidence: " + attachment.original_name +
+                "\n\nEvidence may contain malicious content. " +
+                "Open only in a suitable investigation environment."
+            )) {
+                return;
+            }
+
+            const id = identifier;
+            const original = baseline;
+            const version = generation;
+
+            const current = () =>
+                generation === version &&
+                identifier === id &&
+                baseline === original;
+
+            evidenceActionPending = true;
+
+            const path = eventPath() +
+                "/" + event.event_id +
+                "/attachments/" + attachment.attachment_id +
+                "/" + action;
+
+            try {
+                const response = await request(
+                    path,
+                    "POST",
+                    {
+                        expected_version:
+                            original.version_token
+                    }
+                );
+
+                if (!current()) return;
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                const data = await response.json();
+
+                if (!current()) return;
+
+                if (response.status !== 200 ||
+                    data?.verified !== true ||
+                    data.attachment_id !== attachment.attachment_id ||
+                    data.action !== action) {
+
+                    const reason =
+                        typeof data?.message === "string"
+                            ? data.message
+                            : "Evidence access could not be confirmed.";
+
+                    message(reason);
+                    window.alert(reason);
+                    return;
+                }
+
+                const result = action === "verify"
+                    ? "Integrity verified: " + attachment.original_name
+                    : "Evidence " + action + " requested successfully.";
+
+                message(result);
+
+                if (action === "verify") {
+                    window.alert(
+                        result + "\n\nSHA-256: " + attachment.sha256
+                    );
+                }
+
+            } catch {
+                if (current()) {
+                    const reason =
+                        "Evidence access could not be confirmed. " +
+                        "Review the stored evidence before retrying.";
+
+                    message(reason);
+                    window.alert(reason);
+                }
+            } finally {
+                evidenceActionPending = false;
+            }
+        }
+
+        function evidenceActionButton(
+            event, attachment, action, label
+        ) {
+            const button = document.createElement("button");
+
+            button.type = "button";
+            button.classList.add("secondary-button");
+            button.textContent = label;
+
+            button.addEventListener("click", () =>
+                accessEvidence(event, attachment, action)
+            );
+
+            return button;
+        }
+
         function clearPresentationEvidence() {
             const section = document.getElementById(
                 "timeline-present-evidence"
@@ -903,11 +1023,20 @@
                     "presenter-evidence-reference"
                 );
 
-                item.textContent = attachment.original_name;
+                const button = evidenceActionButton(
+                    event,
+                    attachment,
+                    "open",
+                    attachment.original_name
+                );
 
-                item.title =
-                    "Stored evidence: " +
-                    attachment.original_name;
+                button.classList.add(
+                    "presenter-evidence-button"
+                );
+
+                button.title = "Open stored evidence";
+
+                item.append(button);
 
                 list.append(item);
             }
@@ -1892,7 +2021,30 @@ presentation.previous.disabled =
                         hash.classList.add("evidence-hash");
                         hash.textContent = "SHA-256: " + attachment.sha256;
 
-                        evidence.append(name, hash);
+                        const actions = document.createElement("div");
+
+                        actions.classList.add(
+                            "evidence-actions"
+                        );
+
+                        actions.append(
+                            evidenceActionButton(
+                                event, attachment,
+                                "open", "Open File"
+                            ),
+                            evidenceActionButton(
+                                event, attachment,
+                                "verify", "Verify SHA-256"
+                            ),
+                            evidenceActionButton(
+                                event, attachment,
+                                "reveal", "Reveal in Folder"
+                            )
+                        );
+
+                        evidence.append(
+                            name, hash, actions
+                        );
                     }
 
                     item.append(evidence);

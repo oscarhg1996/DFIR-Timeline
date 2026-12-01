@@ -91,14 +91,64 @@ func registerEvidenceAccessRoutes(
 				return
 			}
 
-			err := store.VerifyEvidenceByID(
-				identifier,
-				eventID,
-				attachmentID,
-				request.ExpectedVersion,
-			)
+			action := r.PathValue("action")
+
+			token, validToken := extractBearerToken(r)
+
+			authorized := func() bool {
+				return validToken &&
+					r.Context().Err() == nil &&
+					manager.verifySession(token)
+			}
+
+			var err error
+
+			switch action {
+			case "verify":
+				err = store.VerifyEvidenceByID(
+					identifier,
+					eventID,
+					attachmentID,
+					request.ExpectedVersion,
+				)
+
+			case "open", "reveal":
+				err = store.OpenEvidenceByID(
+					identifier,
+					eventID,
+					attachmentID,
+					request.ExpectedVersion,
+					action == "reveal",
+					authorized,
+				)
+
+			default:
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 
 			switch {
+			case errors.Is(err, incident.ErrEvidenceAccessExpired):
+				writeIncidentError(
+					w, http.StatusUnauthorized,
+					"session_expired",
+					"Investigator authorization expired.",
+				)
+
+			case errors.Is(err, incident.ErrEvidenceOpenBlocked):
+				writeIncidentError(
+					w, http.StatusForbidden,
+					"evidence_open_blocked",
+					"Direct opening is restricted. Use Reveal in Folder.",
+				)
+
+			case errors.Is(err, incident.ErrEvidenceOpenFailed):
+				writeIncidentError(
+					w, http.StatusServiceUnavailable,
+					"evidence_open_failed",
+					"The operating system could not open the evidence.",
+				)
+
 			case errors.Is(err, incident.ErrEvidenceIntegrity):
 				writeIncidentError(
 					w, http.StatusConflict,
@@ -121,6 +171,7 @@ func registerEvidenceAccessRoutes(
 					w, http.StatusOK,
 					map[string]any{
 						"verified":      true,
+						"action":        action,
 						"attachment_id": attachmentID,
 					},
 				)
@@ -129,7 +180,7 @@ func registerEvidenceAccessRoutes(
 	)
 
 	mux.Handle(
-		"POST /api/incidents/{id}/events/{eventID}/attachments/{attachmentID}/verify",
+		"POST /api/incidents/{id}/events/{eventID}/attachments/{attachmentID}/{action}",
 		verify,
 	)
 }
