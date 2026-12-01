@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'none';
+                   script-src 'self';
+                   style-src 'self';
+                   connect-src 'none';
+                   object-src 'none';
+                   base-uri 'none';
+                   form-action 'none'">
+    <title>DFIR Timeline - Quick Input</title>
+    <link rel="stylesheet" href="/assets/style.css">
+    <script src="/assets/quick-input.js" defer></script>
+</head>
+
+<body class="quick-input-window">
+    <main class="quick-input-panel">
+
+        <h2>Quick Event Input</h2>
+
+        <p id="quick-case" class="muted">
+            Connecting to investigation...
+        </p>
+
+        <form id="quick-form" autocomplete="off">
+
+            <div class="quick-date-time">
+                <div class="form-field">
+                    <label for="quick-date">Date</label>
+                    <input id="quick-date" type="date"
+                           required disabled>
+                </div>
+
+                <div class="form-field">
+                    <label for="quick-time">Time</label>
+                    <input id="quick-time" type="text"
+                           inputmode="numeric" maxlength="18"
+                           placeholder="HH:MM:SS"
+                           required disabled>
+                </div>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-zone">Source timezone</label>
+
+                <input id="quick-zone" list="quick-zones"
+                       value="UTC" maxlength="128"
+                       required disabled>
+
+                <datalist id="quick-zones">
+                    <option value="UTC">
+                    <option value="ET">
+                    <option value="EST">
+                    <option value="EDT">
+                    <option value="CT">
+                    <option value="CST">
+                    <option value="CDT">
+                    <option value="MT">
+                    <option value="MST">
+                    <option value="MDT">
+                    <option value="PT">
+                    <option value="PST">
+                    <option value="PDT">
+                    <option value="Europe/London">
+                    <option value="Europe/Paris">
+                    <option value="Asia/Kolkata">
+                    <option value="Asia/Tokyo">
+                </datalist>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-title">Event title</label>
+                <input id="quick-title" maxlength="250"
+                       required disabled>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-description">Description</label>
+                <textarea id="quick-description"
+                          rows="4" maxlength="20000"
+                          disabled></textarea>
+            </div>
+
+            <div class="form-field">
+                <label for="quick-source">Evidence source</label>
+                <input id="quick-source"
+                       maxlength="250" disabled>
+            </div>
+
+            <label class="checkbox-field">
+                <input id="quick-hidden"
+                       type="checkbox" disabled>
+                Hide from presentation
+            </label>
+
+                    <details class="event-tag-field">
+            <summary>Event tags (optional)</summary>
+            <div class="form-field">
+                <label for="quick-tag-input">Search or create a tag</label>
+                <input id="quick-tag-input"
+                       type="text" autocomplete="off"
+                       maxlength="128"
+                       list="quick-tag-suggestions" disabled>
+                <datalist id="quick-tag-suggestions"></datalist>
+            </div>
+            <button id="quick-tag-add"
+                    type="button"
+                    class="secondary-button" disabled>
+                Create / Add Tag
+            </button>
+            <div id="quick-tag-list"
+                 class="event-tag-list"></div>
+        </details>
+        <details class="event-tag-field">
+            <summary>MITRE ATT&amp;CK (optional)</summary>
+
+            <div class="form-field">
+                <label for="quick-attack-search">
+                    Search techniques
+                </label>
+
+                <input id="quick-attack-search"
+                       type="search"
+                       maxlength="250"
+                       autocomplete="off"
+                       placeholder="Technique ID, name or tactic"
+                       disabled>
+            </div>
+
+            <p id="quick-attack-status"
+               class="muted" role="status">
+                Search the embedded ATT&amp;CK catalog.
+            </p>
+
+            <div id="quick-attack-results"
+                 class="attack-results"></div>
+
+            <p class="muted">Assigned techniques</p>
+
+            <div id="quick-attack-list"
+                 class="event-tag-list"></div>
+        </details>
+<details class="reference-field">
+    <summary>Evidence URL references</summary>
+
+    <div class="form-field">
+        <label for="quick-reference-label">
+            Display label (optional)
+        </label>
+        <input id="quick-reference-label"
+               type="text" maxlength="250"
+               autocomplete="off" disabled>
+    </div>
+
+    <div class="form-field">
+        <label for="quick-reference-url">URL</label>
+        <input id="quick-reference-url"
+               type="text" maxlength="2048"
+               inputmode="url"
+               placeholder="https://..."
+               autocomplete="off" disabled>
+    </div>
+
+    <button id="quick-reference-add"
+            type="button"
+            class="secondary-button" disabled>
+        Add URL Reference
+    </button>
+
+    <ul id="quick-reference-list"
+        class="evidence-list"></ul>
+</details>
+<div class="form-field evidence-field">
+                <label for="quick-files">Evidence attachments</label>
+                <input id="quick-files" type="file"
+                       multiple disabled>
+                <ul id="quick-attachments"
+                    class="evidence-list"></ul>
+            </div>
+
+            <button id="quick-submit"
+                    type="submit" disabled>
+                Add Event
+            </button>
+
+        </form>
+
+        <p id="quick-status" role="status" class="muted">
+            Waiting for the main application.
+        </p>
+
+    </main>
+</body>
+</html>

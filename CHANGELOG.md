@@ -10,13 +10,166 @@ the Keep a Changelog format.
 
 ### Planned
 
-- Incident metadata and schema.
-- Incident creation and loading.
-- Incident-specific directories.
-- Persistent incident storage.
-- Revision management.
-- Automatic saving and recovery.
-- Graphical incident management.
+- Persistent custom tag bank.
+- Event categorization and tag filtering.
+- MITRE ATT&CK technique mapping.
+- Graceful application shutdown button.
+
+## [0.7.0] - PDF Timeline Export
+
+### Added
+
+- Offline PDF generation directly from Presenter view.
+- Investigation title, case number and investigator attribution.
+- Chronological event ordering and display timezone normalization.
+- Event descriptions, evidence sources and tags.
+- Evidence attachment filenames and URL references.
+- Embedded Noto Sans fonts.
+- Multi-page reports with page numbering.
+- Sensitive investigation material footer.
+
+### Security
+
+- Authenticated PDF export endpoint.
+- Exact origin validation and explicit export confirmation.
+- Investigation and timeline version validation.
+- Consistent export snapshot captured under the storage lock.
+- Session revalidation before releasing PDF data.
+- Single concurrent PDF generation operation.
+- PDF rendering and response deadlines.
+- Server-generated download filenames and no-store responses.
+- PDF export does not modify saved investigation data.
+
+### Known Limitations
+
+- Events hidden from presentation are excluded.
+- Temporary interface filters do not restrict PDF exports.
+- Evidence files are referenced rather than embedded.
+- Exported PDFs are not encrypted or digitally signed.
+- PDF export is a timeline summary, not a full forensic report.
+- Exported files must be protected by the investigator.
+
+## [0.5.0-dev] - Evidence Management
+
+### Added
+
+- Local evidence attachment storage.
+- SHA-256 hashing and integrity verification.
+- Evidence attachment management in Analyst and Quick Input.
+- Evidence references in Presenter View.
+- Native file opening and folder navigation.
+- Persistent HTTP and HTTPS evidence references.
+- Optional descriptive URL labels.
+- Automatic navigation to the event editing area.
+
+### Security
+
+- Validated evidence filenames and relative paths.
+- Restricted direct opening of unsafe file extensions.
+- Verified file identity retained through native launch requests.
+- Individual attachment limit of 100 MiB.
+- Cumulative upload limit of 250 MiB.
+- Maximum 20 attachments and 20 URL references per event.
+- Randomized temporary upload staging.
+- Concurrent upload rejection.
+- Session revalidation following upload staging.
+- Authorized final persistence synchronized against session revocation.
+- Rejection of unsafe URL schemes, credentials and ambiguous authorities.
+
+### Validation
+
+- Nine backend packages passing.
+- 346 frontend automated tests passing.
+- Go vet passing.
+- Go race detector passing for three core packages.
+- Streamed upload boundary tests passing.
+- Evidence tampering and missing-file tests passing.
+- Unauthorized access and session revocation tests passing.
+- Upload concurrency and normal staging cleanup tests passing.
+- Historical v0.3 and v0.4 fixture compatibility passing.
+- Windows executable startup and loopback socket inspection successful.
+
+### Known Limitations
+
+- Native evidence opening remains path-based.
+- Extension restrictions do not establish file safety.
+- Abnormal termination may leave temporary evidence files.
+- Evidence storage is not encrypted or immutable.
+- External URL opening may generate browser network activity.
+- Comprehensive dynamic network validation deferred to v0.8.
+- Dedicated Analyst and Presenter evidence test coverage remains incomplete.
+- Live HTTP deadline enforcement requires further validation.
+- Historical compatibility testing covers representative fixtures.
+
+See docs/v0.5-milestone.md for implementation details.
+
+## [0.4.0-dev] - Interactive Timeline Views
+
+### Added
+
+- Functional Input, Analyst and Presenter views.
+- Independent Quick Input browser window.
+- Cross-window event submission and synchronization.
+- Analyst event search and visibility filtering.
+- Persistent presentation marker colors.
+- Horizontal timeline with chronological event markers.
+- Fullscreen presentation.
+- Stable presentation navigation controls.
+- Investigator-selected display timezone.
+
+### Security
+
+- Random case-bound Quick Input communication capability.
+- Popup creation without an opener relationship.
+- Restrictive Quick Input Content Security Policy.
+- Duplicate submission protection.
+- Unconfirmed-save retry restrictions.
+- Quick Input session activity integration.
+- Background heartbeats excluded from session renewal.
+
+### Validation
+
+- Nine backend packages passing.
+- 334 frontend automated tests passing.
+- Go vet passing.
+- Go race detector passing for three core packages.
+- Windows executable compilation and startup successful.
+- Canonical default-color serialization round-trip passing.
+
+### Known Limitations
+
+- Native always-on-top functionality deferred.
+- Complete browser-level security validation pending.
+- Dedicated session activity integration tests pending.
+- Historical v0.3 fixture compatibility testing pending.
+- International ambiguous timestamp handling needs review.
+- Evidence attachment management not implemented.
+
+## [0.3.0-dev] - Timeline Persistence
+
+### Added
+
+- Manual timeline event management.
+- Source timestamp preservation.
+- Timezone normalization and chronological sorting.
+- Immediate event persistence.
+- Timeline revision and version-token validation.
+- Lightweight event audit logging.
+
+See docs/v0.3-milestone.md for milestone details.
+
+## [0.2.0-dev] - Investigation Management
+
+### Added
+
+- Persistent local investigations.
+- Investigation creation and metadata management.
+- Automatic metadata saving.
+- Revision history and recovery.
+- Graphical investigation management.
+
+See docs/v0.2-milestone.md for milestone details.
+
 
 ## [0.1.0] - Development Milestone
 

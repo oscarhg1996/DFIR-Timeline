@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/tagbank"
 	"net"
 	"net/http"
 )
@@ -18,6 +20,7 @@ type ApplicationServer struct {
 	httpServer   *http.Server
 	sessions     *sessionManager
 	expectedHost string
+	storage      *storageSettings
 }
 
 func NewApplicationServer(
@@ -39,21 +42,73 @@ func NewApplicationServerWithProfile(
 	return newApplicationServer(expectedHost, store)
 }
 
+// NewApplicationServerWithWorkspace enables investigator
+// profile and incident management functionality.
+// The caller retains ownership of both stores.
+func NewApplicationServerWithWorkspace(
+	expectedHost string,
+	profileStore *profile.Store,
+	incidentStore *incident.Store,
+) (*ApplicationServer, error) {
+	if profileStore == nil {
+		return nil, errors.New("profile store unavailable")
+	}
+
+	return newWorkspaceApplicationServer(expectedHost, profileStore, incidentStore, true)
+}
+
 func newApplicationServer(
 	expectedHost string,
 	store *profile.Store,
+) (*ApplicationServer, error) {
+	return newWorkspaceApplicationServer(expectedHost, store, nil, false)
+}
+
+func newWorkspaceApplicationServer(
+	expectedHost string,
+	store *profile.Store,
+	incidentStore *incident.Store,
+	enableIncidents bool,
+	options ...StorageOptions,
 ) (*ApplicationServer, error) {
 	manager, err := newSessionManager()
 	if err != nil {
 		return nil, err
 	}
 
-	return &ApplicationServer{
-		httpServer: newProfileSessionServer(
-			expectedHost,
+	var settings *storageSettings
+
+	if len(options) > 1 {
+		return nil, errors.New("multiple storage configurations")
+	}
+
+	if len(options) == 1 {
+		settings, err = newStorageSettings(
+			options[0],
 			manager,
-			store,
-		),
+			incidentStore,
+		)
+
+		if err != nil {
+			manager.shutdown()
+			return nil, err
+		}
+	}
+
+	if settings != nil {
+		settings.tags, err = tagbank.NewStore(
+			options[0].ConfigDirectory,
+		)
+
+		if err != nil {
+			manager.shutdown()
+			return nil, err
+		}
+	}
+
+	return &ApplicationServer{
+		storage:      settings,
+		httpServer:   newWorkspaceSessionServer(expectedHost, manager, store, incidentStore, enableIncidents, settings),
 		sessions:     manager,
 		expectedHost: expectedHost,
 	}, nil
@@ -104,7 +159,7 @@ func (s *ApplicationServer) validateListenerAddress(
 func (s *ApplicationServer) Serve(
 	listener net.Listener,
 ) error {
-	defer s.sessions.shutdown()
+	defer s.shutdownStorageAndSessions()
 
 	if err := s.validateListener(listener); err != nil {
 		return err
@@ -118,7 +173,7 @@ func (s *ApplicationServer) Serve(
 func (s *ApplicationServer) Shutdown(
 	ctx context.Context,
 ) error {
-	s.sessions.shutdown()
+	s.shutdownStorageAndSessions()
 
 	if err := s.httpServer.Shutdown(ctx); err != nil {
 		s.httpServer.Close()
@@ -126,4 +181,52 @@ func (s *ApplicationServer) Shutdown(
 	}
 
 	return nil
+}
+
+// NewApplicationServerWithStorageSettings enables the
+// investigation workspace and persistent storage settings.
+func NewApplicationServerWithStorageSettings(
+	expectedHost string,
+	profileStore *profile.Store,
+	incidentStore *incident.Store,
+	options StorageOptions,
+) (*ApplicationServer, error) {
+	if profileStore == nil {
+		return nil, errors.New("profile store unavailable")
+	}
+
+	return newWorkspaceApplicationServer(
+		expectedHost,
+		profileStore,
+		incidentStore,
+		true,
+		options,
+	)
+}
+
+func (s *ApplicationServer) shutdownStorageAndSessions() {
+	s.sessions.shutdown()
+
+	if s.storage != nil &&
+		s.storage.selection != nil {
+		s.storage.selection.shutdown()
+	}
+}
+
+// RestartRequested signals an accepted application restart.
+// A nil channel disables restart for legacy servers.
+func (s *ApplicationServer) RestartRequested() <-chan struct{} {
+	if s.storage == nil || s.storage.restart == nil {
+		return nil
+	}
+
+	return s.storage.restart.requestedSignal()
+}
+
+// ExitRequested reports whether the accepted lifecycle
+// request terminates the application instead of restarting.
+func (s *ApplicationServer) ExitRequested() bool {
+	return s.storage != nil &&
+		s.storage.restart != nil &&
+		s.storage.restart.isExitRequested()
 }

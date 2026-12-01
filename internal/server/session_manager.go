@@ -104,6 +104,16 @@ func (s *sessionManager) validateSessionWithActivity(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.validateSessionLocked(
+		supplied, recordActivity,
+	)
+}
+
+// The caller must hold the session mutex.
+func (s *sessionManager) validateSessionLocked(
+	supplied string,
+	recordActivity bool,
+) bool {
 	now := s.now()
 
 	if s.closed || s.sessionToken == "" {

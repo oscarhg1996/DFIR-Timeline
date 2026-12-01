@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"log"
 	"net/http"
 	"os"
@@ -13,10 +12,12 @@ import (
 	"time"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/browser"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
 )
 
-const version = "0.1.0-dev"
+const version = "0.7.0"
 
 func applicationBanner() string {
 	return fmt.Sprintf("DFIR-Timeline v%s", version)
@@ -40,26 +41,55 @@ func run() error {
 	)
 	defer stop()
 
-	directory, err := profile.DefaultDirectory()
+	return runLifecycle(ctx, runApplicationCycle)
+}
 
+// runApplicationCycle initializes and closes the resources
+// associated with one application lifecycle.
+func runApplicationCycle(ctx context.Context) (result error) {
+	directory, err := profile.DefaultDirectory()
 	if err != nil {
 		return fmt.Errorf("initialize profile directory: %w", err)
 	}
 
 	store, err := profile.NewStore(directory)
-
 	if err != nil {
 		return fmt.Errorf("initialize profile store: %w", err)
 	}
 
-	return runApplicationWithProfile(
+	incidentStore, activeConfig, err := openConfiguredWorkspaceStorage(directory)
+
+	if err != nil {
+		log.Print(
+			"Incident storage unavailable. " +
+				"Incident management will be unavailable.",
+		)
+		incidentStore = nil
+	} else {
+		defer func() {
+			if err := incidentStore.Close(); err != nil {
+				result = errors.Join(
+					result,
+					fmt.Errorf("close incident storage: %w", err),
+				)
+			}
+		}()
+	}
+
+	return runApplicationWithWorkspace(
 		ctx,
 		browser.OpenAuthenticated,
 		store,
+		incidentStore,
+		true,
+		server.StorageOptions{
+			ConfigDirectory: directory,
+			ActiveConfig:    activeConfig,
+		},
 	)
 }
 
-// runApplication manages the application server lifecycle.
+// runApplication manages the legacy application lifecycle.
 func runApplication(
 	ctx context.Context,
 	launchBrowser func(string) error,
@@ -71,10 +101,30 @@ func runApplication(
 	)
 }
 
+// runApplicationWithProfile preserves profile-only startup.
 func runApplicationWithProfile(
 	ctx context.Context,
 	launchBrowser func(string) error,
 	store *profile.Store,
+) error {
+	return runApplicationWithWorkspace(
+		ctx,
+		launchBrowser,
+		store,
+		nil,
+		false,
+	)
+}
+
+// runApplicationWithWorkspace manages the application server
+// with optional investigator and incident storage.
+func runApplicationWithWorkspace(
+	ctx context.Context,
+	launchBrowser func(string) error,
+	store *profile.Store,
+	incidentStore *incident.Store,
+	enableIncidents bool,
+	storageOptions ...server.StorageOptions,
 ) error {
 	if ctx.Err() != nil {
 		return nil
@@ -92,7 +142,24 @@ func runApplicationWithProfile(
 
 	var app *server.ApplicationServer
 
-	if store == nil {
+	if len(storageOptions) > 1 {
+		return errors.New("multiple storage configurations")
+	}
+
+	if enableIncidents && len(storageOptions) == 1 {
+		app, err = server.NewApplicationServerWithStorageSettings(
+			listener.Addr().String(),
+			store,
+			incidentStore,
+			storageOptions[0],
+		)
+	} else if enableIncidents {
+		app, err = server.NewApplicationServerWithWorkspace(
+			listener.Addr().String(),
+			store,
+			incidentStore,
+		)
+	} else if store == nil {
 		app, err = server.NewApplicationServer(
 			listener.Addr().String(),
 		)
@@ -102,6 +169,7 @@ func runApplicationWithProfile(
 			store,
 		)
 	}
+
 	if err != nil {
 		return fmt.Errorf("initialize application server: %w", err)
 	}
@@ -121,7 +189,9 @@ func runApplicationWithProfile(
 	fmt.Println("Press Ctrl+C to stop the application.")
 
 	if ctx.Err() == nil {
-		launchURL, err := app.LaunchURL(listener.Addr().String())
+		launchURL, err := app.LaunchURL(
+			listener.Addr().String(),
+		)
 
 		if err != nil {
 			log.Print("Unable to prepare application authentication.")
@@ -151,6 +221,46 @@ func runApplicationWithProfile(
 		}
 
 		return nil
+
+	case <-app.RestartRequested():
+		exiting := app.ExitRequested()
+
+		if exiting {
+			fmt.Println("Exiting application...")
+		} else {
+			fmt.Println("Restarting application...")
+		}
+
+		shutdownCtx, cancel := context.WithTimeout(
+			context.Background(),
+			15*time.Second,
+		)
+
+		defer cancel()
+
+		if err := app.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("restart shutdown: %w", err)
+		}
+
+		select {
+		case err := <-serverErrors:
+			if !errors.Is(err, http.ErrServerClosed) {
+				return fmt.Errorf("restart server: %w", err)
+			}
+
+		case <-shutdownCtx.Done():
+			return fmt.Errorf(
+				"restart termination: %w",
+				shutdownCtx.Err(),
+			)
+		}
+
+		if exiting {
+			fmt.Println("Application stopped.")
+			return nil
+		}
+
+		return errRestartRequested
 
 	case <-ctx.Done():
 		fmt.Println("Shutting down application...")

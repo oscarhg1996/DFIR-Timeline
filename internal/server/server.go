@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"net"
 	"net/http"
@@ -29,6 +30,19 @@ func newProfileSessionServer(
 	expectedHost string,
 	manager *sessionManager,
 	store *profile.Store,
+) *http.Server {
+	return newWorkspaceSessionServer(
+		expectedHost, manager, store, nil, false,
+	)
+}
+
+func newWorkspaceSessionServer(
+	expectedHost string,
+	manager *sessionManager,
+	store *profile.Store,
+	incidentStore *incident.Store,
+	enableIncidents bool,
+	settings ...*storageSettings,
 ) *http.Server {
 	mux := http.NewServeMux()
 
@@ -66,6 +80,61 @@ func newProfileSessionServer(
 			manager,
 			store,
 			"http://"+expectedHost,
+		)
+	}
+
+	if enableIncidents {
+		registerReportRoutes(
+			mux,
+			manager,
+			incidentStore,
+			store,
+			"http://"+expectedHost,
+		)
+
+		registerIncidentRoutes(
+			mux,
+			manager,
+			incidentStore,
+			store,
+			"http://"+expectedHost,
+		)
+	}
+
+	if len(settings) == 1 && settings[0] != nil {
+		registerTagRoutes(
+			mux,
+			manager,
+			settings[0].tags,
+			"http://"+expectedHost,
+		)
+
+		registerStorageRoutes(
+			mux,
+			manager,
+			store,
+			settings[0],
+			"http://"+expectedHost,
+		)
+	}
+
+	if len(settings) == 1 &&
+		settings[0] != nil &&
+		settings[0].restart != nil {
+		coordinator := settings[0].restart
+
+		registerRestartRoutes(
+			mux,
+			manager,
+			store,
+			settings[0],
+			coordinator,
+			"http://"+expectedHost,
+		)
+
+		return newHTTPServer(
+			expectedHost,
+			coordinator.guard(mux),
 		)
 	}
 

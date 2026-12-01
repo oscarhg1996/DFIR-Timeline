@@ -18,6 +18,7 @@
     const SESSION_STORAGE_KEY = "dfir-timeline.session-token";
 
     let sessionToken = null;
+    let incidentCatalog = null;
 
     const profileUI = {
         setup: document.getElementById("profile-setup"),
@@ -114,7 +115,10 @@
         }
     }
 
+    let storageSettings = null;
+
     function hideSettingsInterface() {
+        storageSettings?.reset();
         settingsUI.section.hidden = true;
 
         settingsUI.firstName.value = "";
@@ -136,6 +140,16 @@
     }
 
     function openSettings() {
+        if (incidentCatalog?.hasUnresolvedEdits()) {
+            applicationStatus.textContent =
+                "Resolve unsaved investigation edits before opening settings.";
+            return;
+        }
+        if (incidentCatalog?.isCreationPending()) {
+            applicationStatus.textContent =
+                "Wait for investigation creation to finish.";
+            return;
+        }
         if (
             sessionToken === null ||
             currentInvestigator === null ||
@@ -154,15 +168,17 @@
         settingsUI.lastName.value =
             currentInvestigator.last_name;
 
+        incidentCatalog?.reset();
         profileUI.workspace.hidden = true;
         settingsUI.section.hidden = false;
         settingsUI.open.hidden = true;
 
         setSettingsPending(false);
+        void storageSettings?.show();
     }
 
     function closeSettings() {
-        if (settingsPending) {
+        if (settingsPending || storageSettings?.isPending()) {
             return;
         }
 
@@ -175,6 +191,7 @@
             profileUI.workspace.hidden = false;
             settingsUI.open.hidden = false;
             settingsUI.open.disabled = false;
+            void incidentCatalog?.show();
         }
     }
 
@@ -630,6 +647,8 @@
         workspaceStatus.textContent = "Workspace unlocked";
         applicationStatus.textContent =
             "Investigator profile loaded. Workspace ready.";
+
+        void incidentCatalog?.show();
     }
 
     async function profileRequest(path, method, data) {
@@ -644,13 +663,25 @@
             cache: "no-store",
             redirect: "error",
             referrerPolicy: "no-referrer",
-            signal: AbortSignal.timeout(10000),
+            signal: AbortSignal.timeout(
+                method === "POST" &&
+                /^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/export\/pdf$/.test(path)
+                    ? 50000
+                    : 10000
+            ),
             headers
         };
 
         if (data !== undefined) {
-            headers["Content-Type"] = "application/json";
-            options.body = JSON.stringify(data);
+            if (typeof FormData !== "undefined" &&
+                data instanceof FormData) {
+                // The browser supplies the multipart boundary.
+                options.body = data;
+                options.signal = AbortSignal.timeout(190000);
+            } else {
+                headers["Content-Type"] = "application/json";
+                options.body = JSON.stringify(data);
+            }
         }
 
         return fetch(path, options);
@@ -850,11 +881,18 @@
     }
 
     async function recordInvestigatorActivity(event) {
+        if (event.isTrusted !== true ||
+            document.visibilityState !== "visible") {
+            return;
+        }
+
+        return notifyInvestigatorActivity();
+    }
+
+    async function notifyInvestigatorActivity() {
         if (
             !activityTracking ||
             sessionToken === null ||
-            event.isTrusted !== true ||
-            document.visibilityState !== "visible" ||
             activityPending
         ) {
             return;
@@ -1029,6 +1067,7 @@
     }
 
     function lockWorkspace(message) {
+        incidentCatalog?.reset();
         resetSettings();
         hideUnlockInterface();
         activityPending = false;
@@ -1325,6 +1364,270 @@
             settingsUI.confirmPIN.type = type;
         }
     );
+
+    if (typeof window.createStorageSettings === "function") {
+        try {
+            storageSettings = window.createStorageSettings(
+                async (path, method, data) => {
+                    if (
+                        sessionToken === null ||
+                        currentInvestigator === null ||
+                        settingsUI.section.hidden
+                    ) {
+                        throw new Error(
+                            "Investigator session unavailable"
+                        );
+                    }
+
+                    return profileRequest(path, method, data);
+                },
+                offerSessionRecovery
+            );
+        } catch {
+            storageSettings = null;
+
+            const section = document.getElementById(
+                "storage-settings"
+            );
+
+            if (section) {
+                section.hidden = true;
+            }
+        }
+    } else {
+        const section = document.getElementById(
+            "storage-settings"
+        );
+
+        if (section) {
+            section.hidden = true;
+        }
+    }
+
+    if (typeof window.createIncidentCatalog !== "function") {
+        lockWorkspace("Incident workspace unavailable. Restart the application.");
+        return;
+    }
+
+    try {
+        incidentCatalog = window.createIncidentCatalog(
+            async () => {
+                if (sessionToken === null ||
+                    currentInvestigator === null) {
+                    throw new Error("Investigator session unavailable");
+                }
+
+                return profileRequest("/api/incidents", "GET");
+            },
+            offerSessionRecovery,
+            async payload => {
+                if (sessionToken === null ||
+                    currentInvestigator === null) {
+                    throw new Error("Investigator session unavailable");
+                }
+
+                return profileRequest(
+                    "/api/incidents",
+                    "POST",
+                    payload
+                );
+            },
+            async (identifier, inspectRecovery = false) => {
+                if (sessionToken === null ||
+                    currentInvestigator === null ||
+                    typeof identifier !== "string" ||
+                    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(identifier)) {
+                    throw new Error("Investigation request unavailable");
+                }
+
+                return profileRequest(
+                    "/api/incidents/" + identifier +
+                        (inspectRecovery === true ? "/recovery" : ""),
+                    "GET"
+                );
+            },
+            async (identifier, payload) => {
+                if (sessionToken === null ||
+                    currentInvestigator === null ||
+                    typeof identifier !== "string" ||
+                    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(identifier)) {
+                    throw new Error("Investigation update unavailable");
+                }
+
+                return profileRequest(
+                    "/api/incidents/" + identifier,
+                    "PUT",
+                    payload
+                );
+            },
+            async (identifier, payload) => {
+                if (sessionToken === null ||
+                    currentInvestigator === null ||
+                    typeof identifier !== "string" ||
+                    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(identifier)) {
+                    throw new Error("Investigation restoration unavailable");
+                }
+
+                return profileRequest(
+                    "/api/incidents/" + identifier + "/restore",
+                    "POST",
+                    payload
+                );
+            },
+            async (path, method, payload) => {
+                if (sessionToken === null ||
+                    currentInvestigator === null ||
+                    profileUI.workspace.hidden) {
+                    throw new Error("Timeline session unavailable");
+                }
+
+                if (path === "/api/attack/catalog") {
+                    if (method !== "GET") {
+                        throw new Error(
+                            "Invalid ATT&CK catalog request method"
+                        );
+                    }
+
+                    return profileRequest(path, "GET");
+                }
+
+                if (path === "/api/tags") {
+                    if (!["GET", "POST"].includes(method)) {
+                        throw new Error("Invalid tag request method");
+                    }
+
+                    return profileRequest(path, method, payload);
+                }
+
+                if (!(/^\/api\/incidents\/[0-9a-f-]{36}\/(?:timeline|events(?:\/[0-9a-f-]{36})?)$/.test(path) ||
+                      (method === "POST" &&
+                     /^\/api\/incidents\/[0-9a-f-]{36}\/events\/[0-9a-f-]{36}\/attachments\/[0-9a-f-]{36}\/(?:verify|open|reveal)$/.test(path)) ||
+                    (method === "POST" &&
+                     /^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/export\/pdf$/.test(path)) ||
+
+(method === "GET" &&
+                     /^\/api\/incidents\/[0-9a-f-]{36}$/.test(path)) ||
+(method === "GET" &&/^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/audit\?version=[0-9a-f]{64}(?:&before=[1-9][0-9]{0,4})?$/.test(path))) ||
+                    !["GET", "POST", "PUT", "DELETE"].includes(method)) {
+                    throw new Error("Invalid timeline request");
+                }
+
+                return profileRequest(path, method, payload);
+            },
+            notifyInvestigatorActivity
+        );
+    } catch {
+        lockWorkspace("Incident workspace initialization failed.");
+        return;
+    }
+
+    const exitButton = document.getElementById(
+        "application-exit"
+    );
+
+    let exitPending = false;
+
+    exitButton?.addEventListener("click", async () => {
+        if (exitPending) return;
+
+        if (sessionToken === null ||
+            currentInvestigator === null ||
+            profileUI.workspace.hidden) {
+            window.alert(
+                "Authenticate before exiting, or use Ctrl+C " +
+                "in the application console."
+            );
+            return;
+        }
+
+        if (profilePending ||
+            settingsPending ||
+            recoveryPending ||
+            !settingsUI.section.hidden ||
+            incidentCatalog?.isCreationPending() ||
+            incidentCatalog?.hasUnresolvedEdits()) {
+            window.alert(
+                "Save or cancel pending changes, close Settings " +
+                "and close Quick Input before exiting."
+            );
+            return;
+        }
+
+        if (!window.confirm(
+            "Exit DFIR-Timeline?\n\n" +
+            "Saved investigation data will remain on disk. " +
+            "The local application will stop."
+        )) {
+            return;
+        }
+
+        exitPending = true;
+        exitButton.disabled = true;
+
+        const main = document.querySelector("main");
+
+        if (main) main.inert = true;
+
+        const activeToken = sessionToken;
+
+        try {
+            const response = await profileRequest(
+                "/api/application/exit",
+                "POST",
+                { confirm: true }
+            );
+
+            if (sessionToken !== activeToken) {
+                throw new Error("Session changed");
+            }
+
+            if (response.status === 401) {
+                offerSessionRecovery();
+                return;
+            }
+
+            if (response.status === 409) {
+                window.alert(
+                    "Another application operation is active. " +
+                    "Exit was not accepted. Please try again."
+                );
+                return;
+            }
+
+            if (response.status !== 202) {
+                throw new Error("Exit not confirmed");
+            }
+
+            const result = await response.json();
+
+            if (result?.status !== "exiting") {
+                throw new Error("Invalid exit response");
+            }
+
+            lockWorkspace(
+                "Application exit accepted. " +
+                "You may close this browser tab."
+            );
+
+            workspaceStatus.textContent =
+                "Application exiting";
+
+            exitButton.hidden = true;
+
+        } catch {
+            window.alert(
+                "Application exit could not be confirmed. " +
+                "Check the application console before retrying."
+            );
+
+        } finally {
+            exitPending = false;
+
+            if (main) main.inert = false;
+
+            exitButton.disabled = false;
+        }
+    });
 
     authenticate();
 })();

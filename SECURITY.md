@@ -95,3 +95,35 @@ validation remain outstanding.
 
 See docs/foundation-v0.1.md for the implemented security
 controls, validation baseline and residual risks.
+
+
+## Evidence Management Limitations
+
+Evidence attachments are local copies of submitted file
+contents. SHA-256 verification detects content differences
+relative to recorded attachment metadata.
+
+The application does not guarantee:
+
+- Immutable evidence storage.
+- Cryptographically authenticated chain of custody.
+- Preservation of filesystem metadata or alternate data streams.
+- Encryption of stored evidence.
+- Protection against privileged local filesystem modification.
+- Safe execution or rendering of untrusted files.
+- Elimination of filesystem races during native file opening.
+
+Native evidence opening uses operating-system file associations.
+File extensions are restricted, but permitted files may still
+contain malicious content.
+
+Temporary upload files are cleaned during normal request
+completion and handled failures. Abnormal process termination
+may leave temporary evidence on disk.
+
+Explicit URL opening can initiate external browser connections.
+The application does not automatically retrieve URL contents.
+
+Loopback-only listening has been observed on Windows.
+Comprehensive dynamic network validation remains outstanding
+and is deferred to the v0.8 security validation milestone.

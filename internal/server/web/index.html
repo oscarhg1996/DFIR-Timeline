@@ -7,6 +7,9 @@
     <title>DFIR-Timeline</title>
 
     <link rel="stylesheet" href="/assets/style.css">
+    <script src="/assets/incidents.js" defer></script>
+    <script src="/assets/storage.js" defer></script>
+    <script src="/assets/timeline.js" defer></script>
     <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -27,6 +30,11 @@
         <span id="session-status" class="session-status" role="status">
             Not authenticated
         </span>
+    <button id="application-exit"
+                class="secondary-button"
+                type="button">
+            Exit Application
+        </button>
     </header>
 
     <main class="workspace">
@@ -198,9 +206,926 @@
 
                 <h3 id="investigator-name"></h3>
 
-                <p class="muted">
-                    Your investigation workspace is ready.
-                </p>
+                <section id="incident-workspace"
+         aria-labelledby="incident-workspace-title"
+         hidden>
+
+    <button id="incident-workspace-back"
+            class="secondary-button"
+            type="button">
+        Return to Investigations
+    </button>
+
+    <p id="incident-workspace-status"
+       class="muted"
+       role="status"></p>
+
+    <p id="incident-workspace-error"
+       class="form-error"
+       role="alert"
+       hidden></p>
+
+    <div id="incident-workspace-content" hidden>
+
+        <h2 id="incident-workspace-title"></h2>
+
+        <p id="incident-workspace-summary"
+           class="muted"></p>
+
+        <section class="incident-detail-panel">
+            <h3 id="investigation-details-heading">Investigation Details</h3>
+
+            <button id="incident-edit-open"
+                    class="secondary-button"
+                    type="button"
+                    disabled>
+                Edit Investigation
+            </button>
+
+            <section id="incident-editor"
+                     aria-labelledby="incident-editor-title"
+                     hidden>
+
+                <h4 id="incident-editor-title">
+                    Edit Investigation Metadata
+                </h4>
+
+                <div class="form-field">
+                    <label for="incident-edit-title">
+                        Investigation title
+                    </label>
+                    <input id="incident-edit-title"
+                           type="text"
+                           maxlength="250"
+                           autocomplete="off"
+                           required
+                           disabled>
+                </div>
+
+                <div class="form-field">
+                    <label for="incident-edit-case">
+                        Case number (optional)
+                    </label>
+                    <input id="incident-edit-case"
+                           type="text"
+                           maxlength="100"
+                           autocomplete="off"
+                           disabled>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label for="incident-edit-severity">
+                            Severity
+                        </label>
+                        <select id="incident-edit-severity" disabled>
+                            <option value="unassigned">Unassigned</option>
+                            <option value="informational">Informational</option>
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                            <option value="critical">Critical</option>
+                        </select>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="incident-edit-status">
+                            Status
+                        </label>
+                        <select id="incident-edit-status" disabled>
+                            <option value="open">Open</option>
+                            <option value="in_progress">In progress</option>
+                            <option value="on_hold">On hold</option>
+                            <option value="closed">Closed</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-field">
+                    <label for="incident-edit-disposition">
+                        Disposition
+                    </label>
+                    <select id="incident-edit-disposition" disabled>
+                        <option value="undetermined">Undetermined</option>
+                        <option value="true_positive">True positive</option>
+                        <option value="false_positive">False positive</option>
+                        <option value="benign_positive">Benign positive</option>
+                        <option value="inconclusive">Inconclusive</option>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="incident-edit-description">
+                        Description (optional)
+                    </label>
+                    <textarea id="incident-edit-description"
+                              maxlength="20000"
+                              rows="5"
+                              disabled></textarea>
+                </div>
+
+                <div class="form-field">
+    <label for="incident-edit-timezone">
+        Investigation display timezone
+    </label>
+
+    <input id="incident-edit-timezone"
+           type="text"
+           list="timeline-zones"
+           maxlength="128"
+           autocomplete="off"
+           required
+           disabled>
+
+    <small class="muted">
+        Use UTC or an IANA timezone such as America/New_York.
+        This changes display formatting, not stored event times.
+    </small>
+</div>
+
+<p id="incident-edit-save-status"
+                   role="status"
+                   class="muted"></p>
+
+                <p id="incident-edit-error"
+                   class="form-error"
+                   role="alert"
+                   hidden></p>
+
+                <div id="incident-edit-duplicate"
+                     class="duplicate-notice"
+                     hidden>
+
+                    <h4>Possible duplicate investigation</h4>
+
+                    <ul id="incident-edit-duplicate-matches"></ul>
+
+                    <button id="incident-edit-confirm"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Confirm Duplicate Update
+                    </button>
+                </div>
+
+                <div class="incident-form-actions">
+
+                    <button id="incident-edit-retry"
+                            class="secondary-button"
+                            type="button"
+                            hidden
+                            disabled>
+                        Retry Update
+                    </button>
+
+                    <button id="incident-edit-reload"
+                            class="secondary-button"
+                            type="button"
+                            hidden
+                            disabled>
+                        Review Latest Record
+                    </button>
+
+                    <button id="incident-edit-discard"
+                            class="secondary-button"
+                            type="button"
+                            hidden
+                            disabled>
+                        Discard Unsaved Edits
+                    </button>
+
+                    <button id="incident-edit-done"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Done Editing
+                    </button>
+                </div>
+            </section>
+
+            <dl class="incident-metadata">
+
+                <div>
+                    <dt>Case number</dt>
+                    <dd id="incident-detail-case"></dd>
+                </div>
+
+                <div>
+                    <dt>Severity</dt>
+                    <dd id="incident-detail-severity"></dd>
+                </div>
+
+                <div>
+                    <dt>Status</dt>
+                    <dd id="incident-detail-status"></dd>
+                </div>
+
+                <div>
+                    <dt>Disposition</dt>
+                    <dd id="incident-detail-disposition"></dd>
+                </div>
+
+                <div>
+                    <dt>Investigator</dt>
+                    <dd id="incident-detail-investigator"></dd>
+                </div>
+
+                <div>
+                    <dt>Revision</dt>
+                    <dd id="incident-detail-revision"></dd>
+                </div>
+
+                <div>
+                    <dt>Created (UTC)</dt>
+                    <dd id="incident-detail-created"></dd>
+                </div>
+
+                <div>
+                    <dt>Last modified (UTC)</dt>
+                    <dd id="incident-detail-updated"></dd>
+                </div>
+
+                <div class="incident-detail-full">
+                    <dt>Incident identifier</dt>
+                    <dd id="incident-detail-id"></dd>
+                </div>
+
+                <div class="incident-detail-full">
+                    <dt>Description</dt>
+                    <dd id="incident-detail-description"></dd>
+                </div>
+
+            </dl>
+        </section>
+
+        <section id="timeline-section"
+         class="incident-detail-panel" hidden>
+
+    <h3>Timeline</h3>
+
+    <nav id="timeline-view-nav"
+     class="timeline-view-nav"
+     aria-label="Investigation working views">
+
+    <button id="timeline-open-quick"
+            class="secondary-button"
+            type="button">Open Quick Input</button>
+
+    <button id="timeline-close-quick"
+            class="secondary-button"
+            type="button" hidden>Close Quick Input</button>
+
+    <button id="timeline-view-input"
+            class="secondary-button"
+            type="button">Input</button>
+
+    <button id="timeline-view-analyst"
+            class="secondary-button"
+            type="button"
+            aria-pressed="true">Analyst</button>
+
+    <button id="timeline-view-presenter"
+            class="secondary-button"
+            type="button">Presenter</button>
+
+    <button id="timeline-view-refresh"
+            class="secondary-button"
+            type="button">Refresh</button>
+</nav>
+
+<div id="timeline-display-controls" class="form-field">
+    <label for="timeline-display-select">
+        Investigation display timezone
+    </label>
+
+    <select id="timeline-display-select">
+        <option value="UTC">UTC</option>
+        <option value="America/New_York">Eastern (ET)</option>
+        <option value="America/Chicago">Central (CT)</option>
+        <option value="America/Denver">Mountain (MT)</option>
+        <option value="America/Los_Angeles">Pacific (PT)</option>
+        <option value="Europe/London">London</option>
+        <option value="Europe/Paris">Central Europe</option>
+        <option value="Asia/Kolkata">India</option>
+        <option value="Asia/Tokyo">Japan</option>
+    </select>
+
+    <small class="muted">
+        Applies to Analyst and Presenter views.
+    </small>
+</div>
+
+<p id="timeline-display-zone" class="muted"></p>
+
+<section id="timeline-presentation"
+         class="timeline-presentation"
+         aria-label="Timeline presentation"
+         hidden>
+
+    <p id="timeline-present-count" class="muted"></p>
+
+    <article class="presentation-event">
+        <p id="timeline-present-time"></p>
+        <h2 id="timeline-present-title"></h2>
+        <p id="timeline-present-description"></p>
+        <p id="timeline-present-source" class="muted"></p>
+        <p id="timeline-present-tags" class="event-tags-display" hidden></p>
+
+        <div id="timeline-present-evidence"
+             class="presenter-evidence" hidden>
+
+            <p class="presenter-evidence-heading">
+                Supporting evidence
+            </p>
+
+            <ul id="timeline-present-evidence-list"
+                class="presenter-evidence-list"></ul>
+        </div>
+    </article>
+
+    <div id="timeline-present-track"
+         class="presentation-track"></div>
+
+    <div class="presentation-actions">
+    <button id="timeline-present-fullscreen"
+            class="secondary-button"
+            type="button">
+        Fullscreen
+    </button>
+        <button id="timeline-export-pdf"
+                class="secondary-button"
+                type="button">Export PDF</button>
+
+        <button id="timeline-present-prev"
+                class="secondary-button"
+                type="button">Previous</button>
+
+        <button id="timeline-present-next"
+                class="secondary-button"
+                type="button">Next</button>
+    </div>
+</section>
+
+<h4 id="timeline-mode">Add Timeline Event</h4>
+
+    <form id="timeline-form" method="post" autocomplete="off">
+
+        <div class="form-grid">
+            <div class="form-field">
+                <label for="timeline-date">Event date *</label>
+                <input id="timeline-date" type="date" required>
+            </div>
+
+            <div class="form-field">
+                <label for="timeline-time">Event time *</label>
+                <input id="timeline-time" type="text"
+                       placeholder="HH:MM:SS.123" inputmode="numeric" autocomplete="off"
+                       maxlength="18" required>
+            </div>
+        </div>
+
+        <div class="form-field">
+            <label for="timeline-zone">Source timezone *</label>
+
+            <input id="timeline-zone" type="text"
+                   list="timeline-zones"
+                   maxlength="128" required>
+
+            <datalist id="timeline-zones">
+    <option value="ET" label="Eastern - Automatic DST">
+    <option value="EST" label="Eastern Standard">
+    <option value="EDT" label="Eastern Daylight">
+    <option value="CT" label="Central - Automatic DST">
+    <option value="CST" label="Central Standard">
+    <option value="CDT" label="Central Daylight">
+    <option value="MT" label="Mountain - Automatic DST">
+    <option value="MST" label="Mountain Standard">
+    <option value="MDT" label="Mountain Daylight">
+    <option value="PT" label="Pacific - Automatic DST">
+    <option value="PST" label="Pacific Standard">
+    <option value="PDT" label="Pacific Daylight">
+                <option value="UTC">
+                <option value="America/New_York">
+                <option value="America/Chicago">
+                <option value="America/Denver">
+                <option value="America/Los_Angeles">
+                <option value="Europe/London">
+                <option value="Europe/Paris">
+                <option value="Asia/Kolkata">
+                <option value="Asia/Tokyo">
+            </datalist>
+
+            <small class="muted">
+                Enter an IANA timezone or UTC offset.
+                Eastern time automatically accounts for DST.
+            </small>
+        </div>
+
+        <div class="form-field">
+            <label for="timeline-title">Event title *</label>
+            <input id="timeline-title" type="text"
+                   maxlength="250" required>
+        </div>
+
+        <details>
+            <summary>Optional event information</summary>
+
+            <div class="form-field">
+                <label for="timeline-description">Description</label>
+                <textarea id="timeline-description"
+                          rows="4" maxlength="20000"></textarea>
+            </div>
+
+            <div class="form-field">
+                <label for="timeline-source">Evidence source</label>
+                <input id="timeline-source" type="text" maxlength="250">
+            </div>
+
+            <div class="form-field">
+                <label for="timeline-offset" hidden>
+                    Explicit UTC offset (DST resolution)
+                </label>
+
+                <input id="timeline-offset" type="text"
+                       maxlength="6" placeholder="-04:00" hidden>
+
+
+            </div>
+
+            <label class="checkbox-field">
+                <input id="timeline-hidden" type="checkbox">
+                Hide from presentation
+            </label>
+        </details>
+
+                <details class="event-tag-field">
+            <summary>Event tags (optional)</summary>
+            <div class="form-field">
+                <label for="timeline-tag-input">Search or create a tag</label>
+                <input id="timeline-tag-input"
+                       type="text" autocomplete="off"
+                       maxlength="128"
+                       list="timeline-tag-suggestions" disabled>
+                <datalist id="timeline-tag-suggestions"></datalist>
+            </div>
+            <button id="timeline-tag-add"
+                    type="button"
+                    class="secondary-button" disabled>
+                Create / Add Tag
+            </button>
+            <div id="timeline-tag-list"
+                 class="event-tag-list"></div>
+        </details>
+        <details class="event-tag-field">
+            <summary>MITRE ATT&amp;CK (optional)</summary>
+
+            <div class="form-field">
+                <label for="timeline-attack-search">
+                    Search techniques
+                </label>
+
+                <input id="timeline-attack-search"
+                       type="search"
+                       maxlength="250"
+                       autocomplete="off"
+                       placeholder="Technique ID, name or tactic"
+                       disabled>
+            </div>
+
+            <p id="timeline-attack-status"
+               class="muted" role="status">
+                Search the embedded ATT&amp;CK catalog.
+            </p>
+
+            <div id="timeline-attack-results"
+                 class="attack-results"></div>
+
+            <p class="muted">Assigned techniques</p>
+
+            <div id="timeline-attack-list"
+                 class="event-tag-list"></div>
+        </details>
+<details class="reference-field">
+    <summary>Evidence URL references</summary>
+
+    <div class="form-field">
+        <label for="timeline-reference-label">
+            Display label (optional)
+        </label>
+        <input id="timeline-reference-label"
+               type="text" maxlength="250"
+               autocomplete="off" disabled>
+    </div>
+
+    <div class="form-field">
+        <label for="timeline-reference-url">URL</label>
+        <input id="timeline-reference-url"
+               type="text" maxlength="2048"
+               inputmode="url"
+               placeholder="https://..."
+               autocomplete="off" disabled>
+    </div>
+
+    <button id="timeline-reference-add"
+            type="button"
+            class="secondary-button" disabled>
+        Add URL Reference
+    </button>
+
+    <ul id="timeline-reference-list"
+        class="evidence-list"></ul>
+</details>
+<div class="form-field evidence-field">
+            <label for="timeline-files">Evidence attachments</label>
+            <input id="timeline-files" type="file" multiple disabled>
+            <small class="muted">
+                Up to 20 files per event.
+                100 MiB per file, 250 MiB per upload.
+                Files are copied when the event is saved.
+            </small>
+            <ul id="timeline-attachments"
+                class="evidence-list"></ul>
+        </div>
+
+        <div class="incident-form-actions">
+            <button id="timeline-submit" type="submit"
+                    class="primary-button" disabled>
+                Add Event
+            </button>
+
+            <button id="timeline-cancel" type="button"
+                    class="secondary-button" disabled>
+                Cancel / Clear Input
+            </button>
+
+            <button id="timeline-refresh" type="button"
+                    class="secondary-button" disabled>
+                Refresh Events
+            </button>
+        </div>
+    </form>
+
+    <p id="timeline-status" class="muted" role="status"></p>
+
+    <details id="timeline-audit-panel">
+        <summary>Investigation Audit History</summary>
+
+        <p class="muted">
+            Read-only event change history.
+            Deleted event information is retained.
+        </p>
+
+        <p id="timeline-audit-status" role="status"
+           class="muted"></p>
+
+        <ul id="timeline-audit-list"
+            class="incident-list"></ul>
+
+        <button id="timeline-audit-more"
+                class="secondary-button"
+                type="button" hidden disabled>
+            Load Older Entries
+        </button>
+    </details>
+
+    <h3 id="timeline-recorded-heading">Recorded Events</h3>
+
+<div id="timeline-filter-controls"
+     class="timeline-filter-controls">
+
+    <div class="form-field">
+        <label for="timeline-search">Search events</label>
+        <input id="timeline-search"
+               type="search"
+               maxlength="250"
+               autocomplete="off"
+               placeholder="Title, description or evidence source">
+    </div>
+
+    <div class="form-field">
+        <label for="timeline-visibility-filter">Visibility</label>
+
+        <select id="timeline-visibility-filter">
+            <option value="all">All events</option>
+            <option value="visible">Visible in presentation</option>
+            <option value="hidden">Hidden from presentation</option>
+        </select>
+    </div>
+
+    <div class="form-field">
+        <label for="timeline-tag-filter">Filter by tag</label>
+        <input id="timeline-tag-filter" type="search"
+               maxlength="128" autocomplete="off"
+               list="timeline-filter-tags">
+        <datalist id="timeline-filter-tags"></datalist>
+    </div>
+
+    <div class="form-field">
+        <label for="timeline-attack-filter">
+            ATT&amp;CK classification
+        </label>
+        <input id="timeline-attack-filter"
+               type="search"
+               maxlength="250"
+               autocomplete="off"
+               placeholder="Technique ID or name">
+    </div>
+
+    <button id="timeline-filter-clear"
+            type="button"
+            class="secondary-button">
+        Clear Filters
+    </button>
+
+    <p id="timeline-filter-count"
+       class="muted"
+       role="status"></p>
+</div>
+
+    <ul id="timeline-list"
+        class="incident-list"
+        aria-label="Chronological timeline events"></ul>
+
+</section>
+
+    </div>
+</section>
+
+<section id="incident-recovery"
+         aria-labelledby="incident-recovery-title"
+         hidden>
+
+    <div class="incident-form-actions">
+        <button id="incident-recovery-back"
+                class="secondary-button"
+                type="button"
+                disabled>
+            Return to Investigations
+        </button>
+
+        <button id="incident-recovery-refresh"
+                class="secondary-button"
+                type="button"
+                disabled>
+            Refresh Recovery Information
+        </button>
+    </div>
+
+    <h2 id="incident-recovery-title">Investigation Recovery</h2>
+
+    <p class="muted">
+        Inspect available recovery records. Inspection does not
+        modify or restore investigation files.
+    </p>
+
+    <p id="incident-recovery-id"
+       class="muted"></p>
+
+    <p id="incident-recovery-status"
+       role="status"
+       class="muted"></p>
+
+    <p id="incident-recovery-error"
+       role="alert"
+       class="form-error"
+       hidden></p>
+
+    <section id="incident-recovery-content" hidden>
+
+        <section class="incident-detail-panel">
+            <h3>Current Investigation Record</h3>
+            <div id="incident-recovery-current"></div>
+        </section>
+
+        <section id="incident-restore-panel"
+                 class="incident-detail-panel"
+                 aria-labelledby="incident-restore-title"
+                 hidden>
+
+            <h3 id="incident-restore-title">
+                Confirm Restoration
+            </h3>
+
+            <p id="incident-restore-selection"></p>
+
+            <p class="muted">
+                Restoration replaces the current investigation
+                record with historical content and creates a
+                new revision. The original record is preserved
+                when available.
+            </p>
+
+            <label class="checkbox-field">
+                <input id="incident-restore-approval"
+                       type="checkbox"
+                       disabled>
+                I understand and approve this restoration.
+            </label>
+
+            <div class="incident-form-actions">
+                <button id="incident-restore-cancel"
+                        class="secondary-button"
+                        type="button"
+                        disabled>
+                    Cancel Selection
+                </button>
+
+                <button id="incident-restore-submit"
+                        class="secondary-button"
+                        type="button"
+                        disabled>
+                    Restore Selected Record
+                </button>
+            </div>
+
+        </section>
+
+
+        <section class="incident-detail-panel">
+            <h3>Recovery Files</h3>
+            <ul id="incident-recovery-list"></ul>
+        </section>
+
+        <p class="muted">
+            SHA-256 hashes identify inspected file contents.
+            They do not establish evidence authenticity.
+            Historical records are shown as summaries.
+        </p>
+
+    </section>
+</section>
+
+
+<section id="incident-catalog" hidden
+         aria-labelledby="incident-catalog-title">
+
+    <div class="catalog-heading">
+        <h3 id="incident-catalog-title">Investigations</h3>
+
+        <button id="incident-new"
+                class="primary-button"
+                type="button"
+                disabled>
+            New Investigation
+        </button>
+
+        <button id="incident-refresh"
+                class="secondary-button"
+                type="button"
+                disabled>
+            Refresh
+        </button>
+    </div>
+
+    <p class="muted">
+        Browse investigations stored in your local workspace.
+    </p>
+
+    <div class="form-field">
+        <label for="incident-search">
+            Search investigations
+        </label>
+
+        <input id="incident-search"
+               type="search"
+               maxlength="250"
+               autocomplete="off"
+               disabled>
+    </div>
+
+    <section id="incident-create-section"
+             aria-labelledby="incident-create-title"
+             hidden>
+
+        <h3 id="incident-create-title">New Investigation</h3>
+
+        <p class="muted">
+            Create an investigation in your local workspace.
+        </p>
+
+        <form id="incident-create-form"
+              method="post"
+              autocomplete="off">
+
+            <div class="form-field">
+                <label for="incident-title">
+                    Investigation title
+                </label>
+
+                <input id="incident-title"
+                       type="text"
+                       maxlength="250"
+                       required>
+            </div>
+
+            <div class="form-field">
+                <label for="incident-case-number">
+                    Case number (optional)
+                </label>
+
+                <input id="incident-case-number"
+                       type="text"
+                       maxlength="100">
+            </div>
+
+            <div class="form-field">
+                <label for="incident-description">
+                    Description (optional)
+                </label>
+
+                <textarea id="incident-description"
+                          maxlength="20000"
+                          rows="5"></textarea>
+            </div>
+
+            <div class="form-grid">
+
+                <div class="form-field">
+                    <label for="incident-severity">
+                        Severity
+                    </label>
+
+                    <select id="incident-severity">
+                        <option value="unassigned">Unassigned</option>
+                        <option value="informational">Informational</option>
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="critical">Critical</option>
+                    </select>
+                </div>
+
+
+
+            </div>
+
+            <p class="privacy-note">
+                Investigations are stored locally.
+                No cloud service is used.
+            </p>
+
+            <p id="incident-create-error"
+               class="form-error"
+               role="alert"
+               hidden></p>
+
+            <div id="incident-create-duplicate"
+                 class="duplicate-notice"
+                 hidden>
+
+                <h4>Possible duplicate investigation</h4>
+
+                <p id="incident-duplicate-message"></p>
+
+                <ul id="incident-duplicate-matches"></ul>
+
+                <p id="incident-duplicate-suggestion"></p>
+
+                <button id="incident-confirm-duplicate"
+                        class="secondary-button"
+                        type="button"
+                        disabled>
+                    Create Separate Investigation
+                </button>
+            </div>
+
+            <div class="incident-form-actions">
+                <button id="incident-create-cancel"
+                        class="secondary-button"
+                        type="button">
+                    Cancel
+                </button>
+
+                <button id="incident-create-submit"
+                        class="primary-button"
+                        type="submit"
+                        disabled>
+                    Create Investigation
+                </button>
+            </div>
+
+        </form>
+    </section>
+
+    <p id="incident-create-success"
+       class="form-success"
+       role="status"
+       hidden></p>
+
+    <p id="incident-catalog-status"
+       role="status"
+       class="muted"></p>
+
+    <p id="incident-catalog-error"
+       role="alert"
+       class="form-error"
+       hidden></p>
+
+    <ul id="incident-list"
+        class="incident-list"
+        aria-label="Available investigations">
+    </ul>
+</section>
             </section>
 
             <section id="investigator-settings"
@@ -334,6 +1259,128 @@
                     time your session expires.
                 </p>
 
+                <div class="settings-divider"></div>
+
+                <section id="storage-settings"
+                         aria-labelledby="storage-settings-title">
+
+                    <h4 id="storage-settings-title">
+                        Investigation Storage
+                    </h4>
+
+                    <div class="form-field">
+                        <label for="storage-active-directory">
+                            Active storage location
+                        </label>
+                        <input id="storage-active-directory"
+                               type="text"
+                               readonly>
+                    </div>
+
+                    <p id="storage-availability"
+                       class="muted"
+                       role="status"></p>
+
+                    <div class="form-field">
+                        <label for="storage-configured-directory">
+                            Configured storage location
+                        </label>
+                        <input id="storage-configured-directory"
+                               type="text"
+                               readonly>
+                    </div>
+
+                    <button id="storage-browse"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Browse Location
+                    </button>
+
+                    <button id="storage-default"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Use Default Location
+                    </button>
+
+                    <button id="storage-refresh"
+                            class="secondary-button"
+                            type="button"
+                            disabled>
+                        Refresh Storage Status
+                    </button>
+
+                    <div id="storage-confirmation" hidden>
+                        <div class="form-field">
+                            <label for="storage-selected-directory">
+                                Proposed storage location
+                            </label>
+                            <input id="storage-selected-directory"
+                                   type="text"
+                                   readonly>
+                        </div>
+
+                        <label class="checkbox-field">
+                            <input id="storage-approve"
+                                   type="checkbox">
+                            I understand that existing
+                            investigations will not be moved
+                            and a restart is required.
+                        </label>
+
+                        <button id="storage-confirm"
+                                class="primary-button"
+                                type="button"
+                                disabled>
+                            Confirm Storage Change
+                        </button>
+
+                        <button id="storage-discard"
+                                class="secondary-button"
+                                type="button">
+                            Discard Selection
+                        </button>
+                    </div>
+
+                    <p id="storage-restart-required"
+                       class="form-success"
+                       role="status"
+                       hidden>
+                        Restart DFIR-Timeline to activate
+                        the configured storage location.
+                    </p>
+
+                    <div id="storage-restart-controls" hidden>
+                        <label class="checkbox-field">
+                            <input id="storage-restart-approve"
+                                   type="checkbox">
+                            I am ready to restart the application.
+                        </label>
+
+                        <button id="storage-restart-button"
+                                class="primary-button"
+                                type="button"
+                                disabled>
+                            Restart Application
+                        </button>
+                    </div>
+
+                    <p id="storage-message"
+                       role="status"
+                       class="muted"></p>
+
+                    <p class="privacy-note">
+                        Storage changes do not move or delete
+                        existing investigations.
+                        Avoid cloud-synchronized directories
+                        unless permitted by your organization's
+                        evidence-handling policies.
+                    </p>
+                </section>
+
+                <div class="settings-divider"></div>
+
                 <p id="settings-error"
                    class="form-error"
                    role="alert"
@@ -356,6 +1403,7 @@
     </main>
 
     <footer class="app-footer">
+
         <span>DFIR-Timeline</span>
         <span>Local investigation workspace</span>
     </footer>
