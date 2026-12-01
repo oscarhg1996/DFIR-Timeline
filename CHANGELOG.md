@@ -15,6 +15,40 @@ the Keep a Changelog format.
 - MITRE ATT&CK technique mapping.
 - Graceful application shutdown button.
 
+## [0.7.0] - PDF Timeline Export
+
+### Added
+
+- Offline PDF generation directly from Presenter view.
+- Investigation title, case number and investigator attribution.
+- Chronological event ordering and display timezone normalization.
+- Event descriptions, evidence sources and tags.
+- Evidence attachment filenames and URL references.
+- Embedded Noto Sans fonts.
+- Multi-page reports with page numbering.
+- Sensitive investigation material footer.
+
+### Security
+
+- Authenticated PDF export endpoint.
+- Exact origin validation and explicit export confirmation.
+- Investigation and timeline version validation.
+- Consistent export snapshot captured under the storage lock.
+- Session revalidation before releasing PDF data.
+- Single concurrent PDF generation operation.
+- PDF rendering and response deadlines.
+- Server-generated download filenames and no-store responses.
+- PDF export does not modify saved investigation data.
+
+### Known Limitations
+
+- Events hidden from presentation are excluded.
+- Temporary interface filters do not restrict PDF exports.
+- Evidence files are referenced rather than embedded.
+- Exported PDFs are not encrypted or digitally signed.
+- PDF export is a timeline summary, not a full forensic report.
+- Exported files must be protected by the investigator.
+
 ## [0.5.0-dev] - Evidence Management
 
 ### Added
