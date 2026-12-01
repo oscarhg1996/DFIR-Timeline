@@ -1476,6 +1476,14 @@
                     throw new Error("Timeline session unavailable");
                 }
 
+                if (path === "/api/tags") {
+                    if (!["GET", "POST"].includes(method)) {
+                        throw new Error("Invalid tag request method");
+                    }
+
+                    return profileRequest(path, method, payload);
+                }
+
                 if (!(/^\/api\/incidents\/[0-9a-f-]{36}\/(?:timeline|events(?:\/[0-9a-f-]{36})?)$/.test(path) ||
                       (method === "POST" &&
                      /^\/api\/incidents\/[0-9a-f-]{36}\/events\/[0-9a-f-]{36}\/attachments\/[0-9a-f-]{36}\/(?:verify|open|reveal)$/.test(path)) ||

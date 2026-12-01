@@ -1397,3 +1397,37 @@ body.quick-input-window {
     overflow-wrap: anywhere;
     margin: 4px 0 8px;
 }
+
+.event-tag-field {
+    margin-block: 0.75rem;
+}
+
+.event-tag-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-block: 0.5rem;
+}
+
+.event-tag-chip {
+    padding: 0.3rem 0.6rem;
+    border: 1px solid #64748b;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: inherit;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    cursor: pointer;
+}
+
+.event-tags-display {
+    color: inherit;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.event-tag-chip:disabled {
+    opacity: 0.6;
+    cursor: default;
+}

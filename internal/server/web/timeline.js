@@ -334,6 +334,267 @@
             }
         };
     }
+    function validTag(value) {
+        return typeof value === "string" &&
+            value.length > 0 &&
+            value.trim() === value &&
+            Array.from(value).length <= 64 &&
+            !/[\p{Cc}\p{Cf}\p{Cs}\uFFFD]/u.test(value) &&
+            !/[^\S ]/u.test(value);
+    }
+
+    function sameTag(first, second) {
+        return first === second ||
+            first.toUpperCase() === second.toUpperCase() ||
+            first.toLowerCase() === second.toLowerCase();
+    }
+
+    function validTags(values, maximum = 20) {
+        return Array.isArray(values) &&
+            values.length <= maximum &&
+            values.every((value, i) =>
+                validTag(value) &&
+                !values.slice(0, i).some(
+                    previous => sameTag(previous, value)
+                )
+            );
+    }
+
+    function createTagDraft(
+        prefix, accessBank, onDirty, onMessage
+    ) {
+        const input = document.getElementById(
+            prefix + "-tag-input"
+        );
+
+        const suggestions = document.getElementById(
+            prefix + "-tag-suggestions"
+        );
+
+        const add = document.getElementById(
+            prefix + "-tag-add"
+        );
+
+        const list = document.getElementById(
+            prefix + "-tag-list"
+        );
+
+        let values = [];
+        let bank = [];
+        let enabled = false;
+        let busy = false;
+        let generation = 0;
+
+        const available = Boolean(
+            input && suggestions && add && list
+        );
+
+        function controls() {
+            if (!available) return;
+
+            input.disabled = !enabled || busy;
+            add.disabled = !enabled || busy ||
+                values.length >= 20;
+
+            for (const button of
+                list.querySelectorAll("button")) {
+                button.disabled = !enabled || busy;
+            }
+        }
+
+        function renderSuggestions() {
+            if (!available) return;
+
+            suggestions.replaceChildren();
+
+            const query = input.value.toLowerCase();
+
+            for (const value of bank.filter(value =>
+                value.toLowerCase().includes(query) &&
+                !values.some(tag => sameTag(tag, value))
+            ).slice(0, 30)) {
+                const option = document.createElement("option");
+                option.value = value;
+                suggestions.append(option);
+            }
+
+            const existing = bank.some(value =>
+                sameTag(value, input.value.trim())
+            );
+
+            add.textContent = existing
+                ? "Add Tag" : "Create / Add Tag";
+        }
+
+        function render() {
+            if (!available) return;
+
+            list.replaceChildren();
+
+            for (const value of values) {
+                const button = document.createElement("button");
+
+                button.type = "button";
+                button.classList.add("event-tag-chip");
+                button.textContent = value + " \u00d7";
+                button.setAttribute?.(
+                    "aria-label", "Remove tag " + value
+                );
+
+                button.addEventListener("click", () => {
+                    if (!enabled || busy) return;
+
+                    values = values.filter(tag => tag !== value);
+                    render();
+                    onDirty();
+                });
+
+                list.append(button);
+            }
+
+            renderSuggestions();
+            controls();
+        }
+
+        async function loadBank() {
+            if (!enabled || busy) return;
+
+            const current = generation;
+
+            try {
+                const result = await accessBank("list");
+
+                if (generation !== current) return;
+
+                if (!validTags(result?.tags, 1020)) {
+                    throw new Error("Invalid tag bank");
+                }
+
+                bank = result.tags.slice();
+                renderSuggestions();
+
+            } catch {
+                if (generation === current) {
+                    onMessage("Unable to load reusable tags.");
+                }
+            }
+        }
+
+        async function addTag() {
+            if (!enabled || busy) return;
+
+            const value = input.value.trim();
+
+            if (!validTag(value) ||
+                values.length >= 20 ||
+                values.some(tag => sameTag(tag, value))) {
+                onMessage(
+                    "Enter a unique tag of 1 to 64 characters. " +
+                    "Maximum 20 tags per event."
+                );
+                return;
+            }
+
+            const current = generation;
+
+            busy = true;
+            onDirty();
+            controls();
+
+            try {
+                const result = await accessBank("create", value);
+
+                if (generation !== current) return;
+
+                if (!validTag(result?.name)) {
+                    throw new Error("Invalid tag response");
+                }
+
+                if (!values.some(tag =>
+                    sameTag(tag, result.name)
+                )) {
+                    values.push(result.name);
+                }
+
+                if (!bank.some(tag =>
+                    sameTag(tag, result.name)
+                )) {
+                    bank.push(result.name);
+                }
+
+                input.value = "";
+                render();
+                onDirty();
+
+            } catch {
+                if (generation === current) {
+                    onMessage(
+                        "Tag creation could not be confirmed. " +
+                        "Your input has been retained."
+                    );
+                }
+            } finally {
+                if (generation === current) {
+                    busy = false;
+                    controls();
+                }
+            }
+        }
+
+        if (available) {
+            input.addEventListener("focus", loadBank);
+
+            input.addEventListener("input", () => {
+                renderSuggestions();
+                onDirty();
+            });
+
+            input.addEventListener("keydown", event => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    void addTag();
+                }
+            });
+
+            add.addEventListener("click", addTag);
+        }
+
+        return {
+            setEnabled(value) {
+                enabled = value;
+                controls();
+            },
+
+            reset(tags = [], clearBank = false) {
+                generation++;
+                busy = false;
+                values = tags.slice();
+
+                if (clearBank) bank = [];
+
+                if (available) input.value = "";
+
+                render();
+            },
+
+            isBusy() {
+                return busy;
+            },
+
+            read() {
+                if (busy ||
+                    (available && input.value.trim())) {
+                    onMessage(
+                        "Finish adding the pending tag " +
+                        "before saving the event."
+                    );
+                    return null;
+                }
+
+                return values.slice();
+            }
+        };
+    }
     function createTimeline(
         request,
         onUnauthorized,
@@ -378,6 +639,33 @@
         let presentationIndex = 0;
 
         let quickConnection = null;
+
+        async function accessTagBank(action, name) {
+            const response = action === "list"
+                ? await request("/api/tags", "GET")
+                : await request("/api/tags", "POST", { name });
+
+            if (response.status === 401) {
+                onUnauthorized();
+                throw new Error("Session expired");
+            }
+
+            if (![200, 201].includes(response.status)) {
+                throw new Error("Tag bank unavailable");
+            }
+
+            return response.json();
+        }
+
+        const tagDraft = createTagDraft(
+            "timeline",
+            accessTagBank,
+            () => {
+                dirty = true;
+                controls();
+            },
+            value => message(value)
+        );
 
         const referenceDraft = createReferenceDraft(
             "timeline",
@@ -644,6 +932,56 @@
                     return;
                 }
 
+                if (data.type === "tag-bank") {
+                    if (!connection.connected ||
+                        connection.uncertain ||
+                        connection.saving ||
+                        connection.tagBusy ||
+                        pending || blocked || dirty ||
+                        timezonePending ||
+                        view !== "analyst" ||
+                        !baseline ||
+                        metadataBlocksNavigation() ||
+                        !Number.isSafeInteger(data.requestID) ||
+                        data.requestID < 1 ||
+                        !["list", "create"].includes(data.action) ||
+                        (data.action === "create" &&
+                         !validTag(data.name))) {
+                        reply({
+                            type: "tag-result",
+                            requestID: data.requestID,
+                            ok: false
+                        });
+                        return;
+                    }
+
+                    connection.tagBusy = true;
+
+                    try {
+                        const result = await accessTagBank(
+                            data.action, data.name
+                        );
+
+                        reply({
+                            type: "tag-result",
+                            requestID: data.requestID,
+                            ok: true,
+                            result
+                        });
+
+                    } catch {
+                        reply({
+                            type: "tag-result",
+                            requestID: data.requestID,
+                            ok: false
+                        });
+                    } finally {
+                        connection.tagBusy = false;
+                    }
+
+                    return;
+                }
+
                 if (data.type !== "add" ||
                     !connection.connected ||
                     !Number.isSafeInteger(data.sequence) ||
@@ -660,6 +998,9 @@
                     metadataBlocksNavigation() ||
                     !baseline ||
                     !validQuickEvent(data.event) ||
+                    connection.tagBusy ||
+                    (data.tags !== undefined &&
+                     !validTags(data.tags)) ||
                     !validReferences(
                         data.references === undefined
                             ? [] : data.references
@@ -682,6 +1023,7 @@
                 const event = data.event;
 
                 const payload = {
+                    ...(data.tags?.length ? { tags: data.tags } : {}),
                     ...(data.references?.length
                         ? { references: data.references }
                         : {}),
@@ -999,12 +1341,53 @@
         const fullscreenButton =
             document.getElementById("timeline-present-fullscreen");
 
+        const tagFilter = document.getElementById(
+            "timeline-tag-filter"
+        );
+
+        const filterSuggestions = document.getElementById(
+            "timeline-filter-tags"
+        );
+
+        tagFilter?.addEventListener("input", refreshFilters);
+
+        function renderTagFilters() {
+            if (!filterSuggestions) return;
+
+            filterSuggestions.replaceChildren();
+
+            const values = [];
+
+            for (const event of baseline?.events || []) {
+                for (const tag of event.tags || []) {
+                    if (!values.some(value => sameTag(value, tag))) {
+                        values.push(tag);
+                    }
+                }
+            }
+
+            for (const value of values.sort()) {
+                const option = document.createElement("option");
+                option.value = value;
+                filterSuggestions.append(option);
+            }
+        }
+
         function filteredEvents() {
+            renderTagFilters();
+
+            const desiredTag = tagFilter?.value.trim() || "";
             const events = baseline?.events || [];
             const query = filters.search.value.trim().toLowerCase();
             const visibility = filters.visibility.value;
 
             return events.filter(event => {
+                if (desiredTag &&
+                    !(event.tags || []).some(
+                        value => sameTag(value, desiredTag)
+                    )) {
+                    return false;
+                }
                 if (visibility === "hidden" &&
                     !event.hidden_from_presentation) {
                     return false;
@@ -1021,6 +1404,7 @@
                     event.title,
                     event.description,
                     event.evidence_source,
+                    ...(event.tags || []),
                     ...(event.attachments || []).map(
                         attachment => attachment.original_name
                     ),
@@ -1038,6 +1422,9 @@
 
         function clearFilters() {
             filters.search.value = "";
+
+            if (tagFilter) tagFilter.value = "";
+            filterSuggestions?.replaceChildren();
             filters.visibility.value = "all";
             filters.count.textContent = "";
         }
@@ -1405,6 +1792,12 @@
         }
 
         function clearPresentation() {
+            const tags = document.getElementById("timeline-present-tags");
+
+            if (tags) {
+                tags.textContent = "";
+                tags.hidden = true;
+            }
             clearPresentationEvidence();
             presentationIndex = 0;
 
@@ -1475,6 +1868,13 @@
             presentation.title.textContent = event.title;
             presentation.description.textContent = event.description;
             presentation.source.textContent = event.evidence_source;
+
+            const tags = document.getElementById("timeline-present-tags");
+
+            if (tags) {
+                tags.textContent = (event.tags || []).join(" | ");
+                tags.hidden = !event.tags?.length;
+            }
 
             renderPresentationEvidence(event);
 
@@ -1783,6 +2183,10 @@ presentation.previous.disabled =
 
             addText("p", "Event ID: " + entry.event_id);
 
+            if (event.tags?.length) {
+                addText("p", "Tags: " + event.tags.join(" | "));
+            }
+
             if (entry.action === "event_updated") {
                 if (!entry.before || !entry.after ||
                     entry.before.event_id !== entry.event_id ||
@@ -1798,7 +2202,8 @@ presentation.previous.disabled =
                     ["presentation_color", "Presentation marker color"],
                     ["timestamp", "Source timestamp"],
                     ["attachments", "Evidence attachments"],
-                    ["references", "Evidence URL references"]
+                    ["references", "Evidence URL references"],
+                    ["tags", "Event tags"]
                 ];
 
                 const changes = document.createElement("details");
@@ -2026,6 +2431,7 @@ presentation.previous.disabled =
             }
 
             referenceDraft.setEnabled(available);
+            tagDraft.setEnabled(available && view !== "presenter");
 
             ui.submit.disabled = !available;
             ui.cancel.disabled = pending ||
@@ -2060,6 +2466,7 @@ presentation.previous.disabled =
 
         function clearForm(keepPreferences = true) {
             referenceDraft.reset();
+            tagDraft.reset([], !keepPreferences);
             selected = null;
             pendingFiles = [];
             retainedAttachments = [];
@@ -2137,6 +2544,8 @@ presentation.previous.disabled =
                     typeof event.description !== "string" ||
                     typeof event.evidence_source !== "string" ||
                     !validAttachments(event.attachments) ||
+                    (event.tags !== undefined &&
+                     !validTags(event.tags)) ||
                     (event.references !== undefined &&
                      !validReferences(event.references)) ||
                     (event.presentation_color !== undefined &&
@@ -2243,6 +2652,7 @@ presentation.previous.disabled =
             selected = event;
 
             referenceDraft.reset(event.references || []);
+            tagDraft.reset(event.tags || []);
 
             retainedAttachments = [
                 ...(event.attachments || [])
@@ -2372,6 +2782,13 @@ presentation.previous.disabled =
                     metadata, createColorPalette(event),
                     visibilityLabel, edit, remove
                 );
+
+                if (event.tags?.length) {
+                    const tags = document.createElement("p");
+                    tags.classList.add("event-tags-display");
+                    tags.textContent = "Tags: " + event.tags.join(" | ");
+                    item.append(tags);
+                }
 
                 if (event.attachments?.length) {
                     const evidence = document.createElement("details");
@@ -2661,6 +3078,9 @@ presentation.previous.disabled =
 
             if (references === null) return;
 
+            const tags = tagDraft.read();
+            if (tags === null) return;
+
             const payload = {
                 ...versionFields(),
                 date: ui.date.value,
@@ -2680,6 +3100,10 @@ presentation.previous.disabled =
                 !payload.timezone || !payload.title) {
                 message("Date, time, timezone and title are required.");
                 return;
+            }
+
+            if (selected || tags.length) {
+                payload.tags = tags;
             }
 
             if (selected || references.length) {

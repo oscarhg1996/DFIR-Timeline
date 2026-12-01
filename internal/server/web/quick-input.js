@@ -264,6 +264,267 @@
             }
         };
     }
+    function validTag(value) {
+        return typeof value === "string" &&
+            value.length > 0 &&
+            value.trim() === value &&
+            Array.from(value).length <= 64 &&
+            !/[\p{Cc}\p{Cf}\p{Cs}\uFFFD]/u.test(value) &&
+            !/[^\S ]/u.test(value);
+    }
+
+    function sameTag(first, second) {
+        return first === second ||
+            first.toUpperCase() === second.toUpperCase() ||
+            first.toLowerCase() === second.toLowerCase();
+    }
+
+    function validTags(values, maximum = 20) {
+        return Array.isArray(values) &&
+            values.length <= maximum &&
+            values.every((value, i) =>
+                validTag(value) &&
+                !values.slice(0, i).some(
+                    previous => sameTag(previous, value)
+                )
+            );
+    }
+
+    function createTagDraft(
+        prefix, accessBank, onDirty, onMessage
+    ) {
+        const input = document.getElementById(
+            prefix + "-tag-input"
+        );
+
+        const suggestions = document.getElementById(
+            prefix + "-tag-suggestions"
+        );
+
+        const add = document.getElementById(
+            prefix + "-tag-add"
+        );
+
+        const list = document.getElementById(
+            prefix + "-tag-list"
+        );
+
+        let values = [];
+        let bank = [];
+        let enabled = false;
+        let busy = false;
+        let generation = 0;
+
+        const available = Boolean(
+            input && suggestions && add && list
+        );
+
+        function controls() {
+            if (!available) return;
+
+            input.disabled = !enabled || busy;
+            add.disabled = !enabled || busy ||
+                values.length >= 20;
+
+            for (const button of
+                list.querySelectorAll("button")) {
+                button.disabled = !enabled || busy;
+            }
+        }
+
+        function renderSuggestions() {
+            if (!available) return;
+
+            suggestions.replaceChildren();
+
+            const query = input.value.toLowerCase();
+
+            for (const value of bank.filter(value =>
+                value.toLowerCase().includes(query) &&
+                !values.some(tag => sameTag(tag, value))
+            ).slice(0, 30)) {
+                const option = document.createElement("option");
+                option.value = value;
+                suggestions.append(option);
+            }
+
+            const existing = bank.some(value =>
+                sameTag(value, input.value.trim())
+            );
+
+            add.textContent = existing
+                ? "Add Tag" : "Create / Add Tag";
+        }
+
+        function render() {
+            if (!available) return;
+
+            list.replaceChildren();
+
+            for (const value of values) {
+                const button = document.createElement("button");
+
+                button.type = "button";
+                button.classList.add("event-tag-chip");
+                button.textContent = value + " \u00d7";
+                button.setAttribute?.(
+                    "aria-label", "Remove tag " + value
+                );
+
+                button.addEventListener("click", () => {
+                    if (!enabled || busy) return;
+
+                    values = values.filter(tag => tag !== value);
+                    render();
+                    onDirty();
+                });
+
+                list.append(button);
+            }
+
+            renderSuggestions();
+            controls();
+        }
+
+        async function loadBank() {
+            if (!enabled || busy) return;
+
+            const current = generation;
+
+            try {
+                const result = await accessBank("list");
+
+                if (generation !== current) return;
+
+                if (!validTags(result?.tags, 1020)) {
+                    throw new Error("Invalid tag bank");
+                }
+
+                bank = result.tags.slice();
+                renderSuggestions();
+
+            } catch {
+                if (generation === current) {
+                    onMessage("Unable to load reusable tags.");
+                }
+            }
+        }
+
+        async function addTag() {
+            if (!enabled || busy) return;
+
+            const value = input.value.trim();
+
+            if (!validTag(value) ||
+                values.length >= 20 ||
+                values.some(tag => sameTag(tag, value))) {
+                onMessage(
+                    "Enter a unique tag of 1 to 64 characters. " +
+                    "Maximum 20 tags per event."
+                );
+                return;
+            }
+
+            const current = generation;
+
+            busy = true;
+            onDirty();
+            controls();
+
+            try {
+                const result = await accessBank("create", value);
+
+                if (generation !== current) return;
+
+                if (!validTag(result?.name)) {
+                    throw new Error("Invalid tag response");
+                }
+
+                if (!values.some(tag =>
+                    sameTag(tag, result.name)
+                )) {
+                    values.push(result.name);
+                }
+
+                if (!bank.some(tag =>
+                    sameTag(tag, result.name)
+                )) {
+                    bank.push(result.name);
+                }
+
+                input.value = "";
+                render();
+                onDirty();
+
+            } catch {
+                if (generation === current) {
+                    onMessage(
+                        "Tag creation could not be confirmed. " +
+                        "Your input has been retained."
+                    );
+                }
+            } finally {
+                if (generation === current) {
+                    busy = false;
+                    controls();
+                }
+            }
+        }
+
+        if (available) {
+            input.addEventListener("focus", loadBank);
+
+            input.addEventListener("input", () => {
+                renderSuggestions();
+                onDirty();
+            });
+
+            input.addEventListener("keydown", event => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    void addTag();
+                }
+            });
+
+            add.addEventListener("click", addTag);
+        }
+
+        return {
+            setEnabled(value) {
+                enabled = value;
+                controls();
+            },
+
+            reset(tags = [], clearBank = false) {
+                generation++;
+                busy = false;
+                values = tags.slice();
+
+                if (clearBank) bank = [];
+
+                if (available) input.value = "";
+
+                render();
+            },
+
+            isBusy() {
+                return busy;
+            },
+
+            read() {
+                if (busy ||
+                    (available && input.value.trim())) {
+                    onMessage(
+                        "Finish adding the pending tag " +
+                        "before saving the event."
+                    );
+                    return null;
+                }
+
+                return values.slice();
+            }
+        };
+    }
     const names = [
         "case", "form", "date", "time", "zone",
         "title", "description", "source",
@@ -314,6 +575,46 @@
         document.getElementById("quick-attachments");
 
     let selectedFiles = [];
+
+    let tagRequestID = 0;
+    let tagRequest = null;
+
+    function accessTagBank(action, name) {
+        return new Promise((resolve, reject) => {
+            if (!connected || terminated ||
+                pending || uncertain || tagRequest) {
+                reject(new Error("Tag bank unavailable"));
+                return;
+            }
+
+            const requestID = ++tagRequestID;
+
+            const timeout = setTimeout(() => {
+                if (tagRequest?.requestID === requestID) {
+                    tagRequest = null;
+                    reject(new Error("Tag request timed out"));
+                }
+            }, 15000);
+
+            tagRequest = {
+                requestID, resolve, reject, timeout
+            };
+
+            channel.postMessage({
+                type: "tag-bank",
+                requestID,
+                action,
+                name
+            });
+        });
+    }
+
+    const tagDraft = createTagDraft(
+        "quick",
+        accessTagBank,
+        () => { dirty = true; },
+        value => { ui.status.textContent = value; }
+    );
 
     const referenceDraft = createReferenceDraft(
         "quick",
@@ -450,12 +751,21 @@
         }
 
         referenceDraft.setEnabled(!disabled && !uncertain);
+        tagDraft.setEnabled(!disabled && !uncertain);
 
         ui.submit.disabled = disabled || uncertain;
     }
 
     function clearInput(all = false) {
         referenceDraft.reset();
+        tagDraft.reset([], all);
+
+        if (tagRequest) {
+            const request = tagRequest;
+            tagRequest = null;
+            clearTimeout(request.timeout);
+            request.reject(new Error("Tag request cancelled"));
+        }
         selectedFiles = [];
 
         if (fileInput) fileInput.value = "";
@@ -559,6 +869,24 @@
             controls();
             break;
 
+        case "tag-result":
+            if (!tagRequest ||
+                data.requestID !== tagRequest.requestID) {
+                return;
+            }
+
+            const request = tagRequest;
+            tagRequest = null;
+            clearTimeout(request.timeout);
+
+            if (data.ok === true) {
+                request.resolve(data.result);
+            } else {
+                request.reject(new Error("Tag request rejected"));
+            }
+
+            break;
+
         case "heartbeat":
             break;
 
@@ -622,6 +950,9 @@
 
         if (references === null) return;
 
+        const tags = tagDraft.read();
+        if (tags === null) return;
+
         pending = true;
         pendingSince = Date.now();
         sequence++;
@@ -634,6 +965,7 @@
             type: "add",
             sequence,
             ...(references.length ? { references } : {}),
+            ...(tags.length ? { tags } : {}),
             ...(selectedFiles.length ? {
                 files: selectedFiles
             } : {}),

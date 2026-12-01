@@ -97,7 +97,25 @@
                 Hide from presentation
             </label>
 
-            <details class="reference-field">
+                    <details class="event-tag-field">
+            <summary>Event tags (optional)</summary>
+            <div class="form-field">
+                <label for="quick-tag-input">Search or create a tag</label>
+                <input id="quick-tag-input"
+                       type="text" autocomplete="off"
+                       maxlength="128"
+                       list="quick-tag-suggestions" disabled>
+                <datalist id="quick-tag-suggestions"></datalist>
+            </div>
+            <button id="quick-tag-add"
+                    type="button"
+                    class="secondary-button" disabled>
+                Create / Add Tag
+            </button>
+            <div id="quick-tag-list"
+                 class="event-tag-list"></div>
+        </details>
+<details class="reference-field">
     <summary>Evidence URL references</summary>
 
     <div class="form-field">

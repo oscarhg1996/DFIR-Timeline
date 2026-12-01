@@ -524,6 +524,7 @@
         <h2 id="timeline-present-title"></h2>
         <p id="timeline-present-description"></p>
         <p id="timeline-present-source" class="muted"></p>
+        <p id="timeline-present-tags" class="event-tags-display" hidden></p>
 
         <div id="timeline-present-evidence"
              class="presenter-evidence" hidden>
@@ -648,7 +649,25 @@
             </label>
         </details>
 
-        <details class="reference-field">
+                <details class="event-tag-field">
+            <summary>Event tags (optional)</summary>
+            <div class="form-field">
+                <label for="timeline-tag-input">Search or create a tag</label>
+                <input id="timeline-tag-input"
+                       type="text" autocomplete="off"
+                       maxlength="128"
+                       list="timeline-tag-suggestions" disabled>
+                <datalist id="timeline-tag-suggestions"></datalist>
+            </div>
+            <button id="timeline-tag-add"
+                    type="button"
+                    class="secondary-button" disabled>
+                Create / Add Tag
+            </button>
+            <div id="timeline-tag-list"
+                 class="event-tag-list"></div>
+        </details>
+<details class="reference-field">
     <summary>Evidence URL references</summary>
 
     <div class="form-field">
@@ -753,6 +772,14 @@
             <option value="visible">Visible in presentation</option>
             <option value="hidden">Hidden from presentation</option>
         </select>
+    </div>
+
+    <div class="form-field">
+        <label for="timeline-tag-filter">Filter by tag</label>
+        <input id="timeline-tag-filter" type="search"
+               maxlength="128" autocomplete="off"
+               list="timeline-filter-tags">
+        <datalist id="timeline-filter-tags"></datalist>
     </div>
 
     <button id="timeline-filter-clear"
