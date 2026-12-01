@@ -27,6 +27,11 @@ var (
 	)
 )
 
+// EvidenceCommitGuard authorizes the final persistence
+// operation. The application server supplies this guard
+// for authenticated evidence mutations.
+type EvidenceCommitGuard func(commit func() error) error
+
 type VersionedTimeline struct {
 	Document     timeline.Document `json:"document"`
 	VersionToken string            `json:"version_token"`
@@ -308,6 +313,7 @@ func (s *Store) mutateTimelineWithRoot(
 	expectedRevision uint64,
 	expectedVersion string,
 	mutate func(*os.Root, timeline.Document) (timeline.Document, error),
+	guards ...EvidenceCommitGuard,
 ) (VersionedTimeline, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -352,10 +358,26 @@ func (s *Store) mutateTimelineWithRoot(
 		return VersionedTimeline{}, err
 	}
 
-	if err := persistTimeline(
-		root, current, next,
-	); err != nil {
-		return VersionedTimeline{}, err
+	commit := func() error {
+		return persistTimeline(root, current, next)
+	}
+
+	if len(guards) > 1 {
+		return VersionedTimeline{}, ErrEvidenceAccessExpired
+	}
+
+	if len(guards) == 1 {
+		if guards[0] == nil {
+			return VersionedTimeline{}, ErrEvidenceAccessExpired
+		}
+
+		if err := guards[0](commit); err != nil {
+			return VersionedTimeline{}, err
+		}
+	} else {
+		if err := commit(); err != nil {
+			return VersionedTimeline{}, err
+		}
 	}
 
 	return result, nil

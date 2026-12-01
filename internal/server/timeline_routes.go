@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -79,6 +80,17 @@ func writeTimelineError(
 	message := "Timeline operation could not be completed."
 
 	switch {
+	case errors.Is(err, incident.ErrEvidenceAccessExpired):
+		status = http.StatusUnauthorized
+		code = "session_expired"
+		message = "Investigator authorization expired."
+
+	case errors.Is(err, context.Canceled),
+		errors.Is(err, context.DeadlineExceeded):
+		status = http.StatusRequestTimeout
+		code = "request_cancelled"
+		message = "The evidence operation was cancelled."
+
 	case errors.Is(err, incident.ErrInvalidID):
 		status = http.StatusBadRequest
 		code = "invalid_incident_id"
@@ -329,6 +341,15 @@ func registerTimelineRoutes(
 
 			defer cleanup()
 
+			token, validToken := extractBearerToken(r)
+
+			if !validToken || !manager.verifySession(token) {
+				writeTimelineError(
+					w, incident.ErrEvidenceAccessExpired,
+				)
+				return
+			}
+
 			if err := r.Context().Err(); err != nil {
 				writeEvidenceRequestError(w, err)
 				return
@@ -423,6 +444,18 @@ func registerTimelineRoutes(
 				*request.HiddenFromPresentation
 		}
 
+		token, validToken := extractBearerToken(r)
+
+		commitGuard := func(commit func() error) error {
+			if !validToken {
+				return incident.ErrEvidenceAccessExpired
+			}
+
+			return manager.commitEvidence(
+				r.Context(), token, commit,
+			)
+		}
+
 		var result incident.VersionedTimeline
 
 		status := http.StatusOK
@@ -434,6 +467,7 @@ func registerTimelineRoutes(
 					identifier, revision,
 					request.ExpectedVersion,
 					input, uploads, investigator,
+					commitGuard,
 				)
 			} else {
 				result, err = store.AddEventByID(
@@ -453,6 +487,7 @@ func registerTimelineRoutes(
 					eventID, eventRevision,
 					input, request.RetainedAttachmentIDs,
 					uploads, investigator,
+					commitGuard,
 				)
 			} else {
 				result, err = store.EditEventByID(

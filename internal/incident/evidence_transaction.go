@@ -182,6 +182,7 @@ func (s *Store) AddEventWithEvidenceByID(
 	input timeline.EventInput,
 	uploads []EvidenceUpload,
 	investigator profile.Investigator,
+	guards ...EvidenceCommitGuard,
 ) (VersionedTimeline, error) {
 	// Never accept attachment metadata supplied by
 	// an external caller.
@@ -225,6 +226,7 @@ func (s *Store) AddEventWithEvidenceByID(
 				now,
 			)
 		},
+		guards...,
 	)
 }
 
@@ -238,6 +240,7 @@ func (s *Store) EditEventWithEvidenceByID(
 	retainedIDs []string,
 	uploads []EvidenceUpload,
 	investigator profile.Investigator,
+	guards ...EvidenceCommitGuard,
 ) (VersionedTimeline, error) {
 	if input.Attachments != nil {
 		return VersionedTimeline{}, timeline.ErrInvalidAttachment
@@ -310,5 +313,6 @@ func (s *Store) EditEventWithEvidenceByID(
 				now,
 			)
 		},
+		guards...,
 	)
 }
