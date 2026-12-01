@@ -40,6 +40,7 @@ func ValidPresentationColor(value string) bool {
 }
 
 type EventInput struct {
+	Tags                   []string       `json:"tags,omitempty"`
 	References             []Reference    `json:"references,omitempty"`
 	Attachments            []Attachment   `json:"attachments,omitempty"`
 	PresentationColor      *string        `json:"presentation_color,omitempty"`
@@ -51,6 +52,7 @@ type EventInput struct {
 }
 
 type Event struct {
+	Tags                   []string             `json:"tags,omitempty"`
 	References             []Reference          `json:"references,omitempty"`
 	Attachments            []Attachment         `json:"attachments,omitempty"`
 	PresentationColor      string               `json:"presentation_color,omitempty"`
@@ -148,6 +150,10 @@ func newEvent(
 		return Event{}, ErrInvalidEventText
 	}
 
+	if err := ValidateTags(input.Tags); err != nil {
+		return Event{}, err
+	}
+
 	if err := ValidateReferences(input.References); err != nil {
 		return Event{}, err
 	}
@@ -189,6 +195,7 @@ func newEvent(
 	}
 
 	return Event{
+		Tags:                   cloneTags(input.Tags),
 		References:             cloneReferences(input.References),
 		Attachments:            cloneAttachments(input.Attachments),
 		ID:                     id,
@@ -235,11 +242,13 @@ func (e Event) Equal(other Event) bool {
 		e.UpdatedBy == other.UpdatedBy &&
 		e.CreatedAt == other.CreatedAt &&
 		e.UpdatedAt == other.UpdatedAt &&
+		slices.Equal(e.Tags, other.Tags) &&
 		slices.Equal(e.References, other.References) &&
 		slices.Equal(e.Attachments, other.Attachments)
 }
 
 func (e Event) clone() Event {
+	e.Tags = cloneTags(e.Tags)
 	e.References = cloneReferences(e.References)
 	e.Attachments = cloneAttachments(e.Attachments)
 	return e

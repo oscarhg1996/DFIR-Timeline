@@ -20,6 +20,9 @@ func validUTC(value time.Time) bool {
 }
 
 func (e Event) Validate() error {
+	if err := ValidateTags(e.Tags); err != nil {
+		return err
+	}
 	if err := ValidateReferences(e.References); err != nil {
 		return err
 	}
