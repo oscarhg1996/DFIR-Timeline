@@ -10,9 +10,64 @@ the Keep a Changelog format.
 
 ### Planned
 
-- Evidence attachment management.
-- Local evidence copying and SHA-256 hashing.
-- Evidence references and integrity verification.
+- Persistent custom tag bank.
+- Event categorization and tag filtering.
+- MITRE ATT&CK technique mapping.
+- Graceful application shutdown button.
+
+## [0.5.0-dev] - Evidence Management
+
+### Added
+
+- Local evidence attachment storage.
+- SHA-256 hashing and integrity verification.
+- Evidence attachment management in Analyst and Quick Input.
+- Evidence references in Presenter View.
+- Native file opening and folder navigation.
+- Persistent HTTP and HTTPS evidence references.
+- Optional descriptive URL labels.
+- Automatic navigation to the event editing area.
+
+### Security
+
+- Validated evidence filenames and relative paths.
+- Restricted direct opening of unsafe file extensions.
+- Verified file identity retained through native launch requests.
+- Individual attachment limit of 100 MiB.
+- Cumulative upload limit of 250 MiB.
+- Maximum 20 attachments and 20 URL references per event.
+- Randomized temporary upload staging.
+- Concurrent upload rejection.
+- Session revalidation following upload staging.
+- Authorized final persistence synchronized against session revocation.
+- Rejection of unsafe URL schemes, credentials and ambiguous authorities.
+
+### Validation
+
+- Nine backend packages passing.
+- 346 frontend automated tests passing.
+- Go vet passing.
+- Go race detector passing for three core packages.
+- Streamed upload boundary tests passing.
+- Evidence tampering and missing-file tests passing.
+- Unauthorized access and session revocation tests passing.
+- Upload concurrency and normal staging cleanup tests passing.
+- Historical v0.3 and v0.4 fixture compatibility passing.
+- Windows executable startup and loopback socket inspection successful.
+
+### Known Limitations
+
+- Native evidence opening remains path-based.
+- Extension restrictions do not establish file safety.
+- Abnormal termination may leave temporary evidence files.
+- Evidence storage is not encrypted or immutable.
+- External URL opening may generate browser network activity.
+- Comprehensive dynamic network validation deferred to v0.8.
+- Dedicated Analyst and Presenter evidence test coverage remains incomplete.
+- Live HTTP deadline enforcement requires further validation.
+- Historical compatibility testing covers representative fixtures.
+
+See docs/v0.5-milestone.md for implementation details.
 
 ## [0.4.0-dev] - Interactive Timeline Views
 

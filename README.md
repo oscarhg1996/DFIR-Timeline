@@ -4,10 +4,10 @@ An offline-first digital forensics and incident response timeline application de
 
 ## Project Status
 
-**Current milestone: v0.4.0-dev - Interactive Timeline Views**
+**Current milestone: v0.5.0-dev - Evidence Management**
 
 The application foundation, investigation management,
-timeline persistence and interactive timeline views
+timeline persistence, interactive timeline views and evidence management
 have been implemented on the primary Windows platform.
 
 DFIR-Timeline remains under development and is not
@@ -51,10 +51,25 @@ approved for production use.
 - Fullscreen presentation with stationary navigation.
 - Reversible event visibility controls.
 
+### Evidence Management
+
+- Local evidence attachments with original filenames.
+- Investigation-specific evidence storage.
+- SHA-256 integrity verification.
+- Multiple attachments and URL references per event.
+- Optional descriptive URL labels.
+- Explicit confirmation before opening external URLs.
+- Native evidence opening and folder navigation on Windows.
+- Restricted direct opening of potentially unsafe file types.
+- Evidence references available in Analyst and Presenter views.
+- Attachment support in Quick Input.
+- Historical attachment retention following event edits.
+- Authenticated, bounded and serialized evidence uploads.
+
 ### Validation
 
 - Nine backend packages passing.
-- 334 automated frontend tests passing.
+- 346 automated frontend tests passing.
 - Go race detector passing for timeline, incident
   and server packages.
 - Successful Windows executable compilation and startup.
@@ -66,6 +81,7 @@ validation scope and known limitations.
 - [v0.2 Investigation Management](docs/v0.2-milestone.md)
 - [v0.3 Timeline Persistence](docs/v0.3-milestone.md)
 - [v0.4 Interactive Timeline Views](docs/v0.4-milestone.md)
+- [v0.5 Evidence Management](docs/v0.5-milestone.md)
 
 
 ## Objectives
@@ -79,10 +95,8 @@ validation scope and known limitations.
 
 ## Planned Features
 
-- Evidence attachments and local evidence storage.
-- SHA-256 evidence integrity verification.
-- External evidence URL references.
 - Persistent custom tags and categorization.
+- Graceful application shutdown from the interface.
 - MITRE ATT&CK technique mapping.
 - PDF timeline export.
 - Investigation archive import and export.
