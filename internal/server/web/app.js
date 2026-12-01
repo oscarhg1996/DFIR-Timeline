@@ -1476,6 +1476,16 @@
                     throw new Error("Timeline session unavailable");
                 }
 
+                if (path === "/api/attack/catalog") {
+                    if (method !== "GET") {
+                        throw new Error(
+                            "Invalid ATT&CK catalog request method"
+                        );
+                    }
+
+                    return profileRequest(path, "GET");
+                }
+
                 if (path === "/api/tags") {
                     if (!["GET", "POST"].includes(method)) {
                         throw new Error("Invalid tag request method");

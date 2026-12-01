@@ -280,6 +280,14 @@ func (d Document) Edit(
 		after.Tags = cloneTags(before.Tags)
 	}
 
+	// Omitted classifications preserve existing assignments.
+	// An explicit empty list removes all assignments.
+	if input.AttackTechniques == nil {
+		after.AttackTechniques = cloneAttackTechniques(
+			before.AttackTechniques,
+		)
+	}
+
 	after.ID = before.ID
 	after.CreatedAt = before.CreatedAt
 	after.CreatedBy = before.CreatedBy
@@ -290,6 +298,7 @@ func (d Document) Edit(
 		after.HiddenFromPresentation == before.HiddenFromPresentation &&
 		after.PresentationColor == before.PresentationColor &&
 		after.Timestamp == before.Timestamp &&
+		slices.Equal(after.AttackTechniques, before.AttackTechniques) &&
 		slices.Equal(after.Tags, before.Tags) &&
 		slices.Equal(after.References, before.References) &&
 		slices.Equal(after.Attachments, before.Attachments) {

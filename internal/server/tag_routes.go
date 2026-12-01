@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/attack"
 	"net/http"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
@@ -65,6 +66,30 @@ func registerTagRoutes(
 	store *tagbank.Store,
 	expectedOrigin string,
 ) {
+	mux.Handle(
+		"GET /api/attack/catalog",
+		requirePassiveSession(manager, http.HandlerFunc(func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			catalog, err := attack.Load()
+
+			if err != nil {
+				writeIncidentError(
+					w,
+					http.StatusServiceUnavailable,
+					"attack_catalog_unavailable",
+					"The embedded ATT&CK catalog is unavailable.",
+				)
+				return
+			}
+
+			writeIncidentJSON(
+				w, http.StatusOK, catalog,
+			)
+		})),
+	)
+
 	mux.Handle(
 		"GET /api/tags",
 		requirePassiveSession(manager, http.HandlerFunc(func(

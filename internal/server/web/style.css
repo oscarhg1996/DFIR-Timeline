@@ -1431,3 +1431,20 @@ body.quick-input-window {
     opacity: 0.6;
     cursor: default;
 }
+
+.attack-results {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-height: 240px;
+    overflow-y: auto;
+    margin-block: 0.5rem;
+}
+
+.attack-result {
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 0.85rem;
+    width: 100%;
+}

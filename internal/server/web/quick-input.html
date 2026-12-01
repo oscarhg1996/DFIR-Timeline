@@ -115,6 +115,35 @@
             <div id="quick-tag-list"
                  class="event-tag-list"></div>
         </details>
+        <details class="event-tag-field">
+            <summary>MITRE ATT&amp;CK (optional)</summary>
+
+            <div class="form-field">
+                <label for="quick-attack-search">
+                    Search techniques
+                </label>
+
+                <input id="quick-attack-search"
+                       type="search"
+                       maxlength="250"
+                       autocomplete="off"
+                       placeholder="Technique ID, name or tactic"
+                       disabled>
+            </div>
+
+            <p id="quick-attack-status"
+               class="muted" role="status">
+                Search the embedded ATT&amp;CK catalog.
+            </p>
+
+            <div id="quick-attack-results"
+                 class="attack-results"></div>
+
+            <p class="muted">Assigned techniques</p>
+
+            <div id="quick-attack-list"
+                 class="event-tag-list"></div>
+        </details>
 <details class="reference-field">
     <summary>Evidence URL references</summary>
 

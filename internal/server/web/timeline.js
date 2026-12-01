@@ -595,6 +595,325 @@
             }
         };
     }
+    function validAttackID(value) {
+        return typeof value === "string" &&
+            /^T[0-9]{4}(\.[0-9]{3})?$/.test(value);
+    }
+
+    function validAttackName(value) {
+        return typeof value === "string" &&
+            value.length > 0 &&
+            value.trim() === value &&
+            Array.from(value).length <= 250 &&
+            !/[\p{Cc}\p{Cf}\p{Cs}\uFFFD]/u.test(value);
+    }
+
+    function validAttackIDs(values) {
+        return Array.isArray(values) &&
+            values.length <= 20 &&
+            values.every(validAttackID) &&
+            new Set(values).size === values.length;
+    }
+
+    function validAttackAssignments(values) {
+        if (values === undefined) return true;
+
+        return Array.isArray(values) &&
+            validAttackIDs(values.map(value => value?.id)) &&
+            values.every(value =>
+                validAttackName(value.name) &&
+                typeof value.catalog_version === "string" &&
+                /^[0-9]{1,4}\.[0-9]{1,4}$/.test(
+                    value.catalog_version
+                )
+            );
+    }
+
+    function validAttackCatalog(data) {
+        return data?.schema_version === 1 &&
+            data.domain === "enterprise-attack" &&
+            typeof data.version === "string" &&
+            /^[0-9]{1,4}\.[0-9]{1,4}$/.test(data.version) &&
+            Array.isArray(data.techniques) &&
+            data.techniques.length >= 500 &&
+            data.techniques.length <= 2000 &&
+            new Set(data.techniques.map(
+                value => value?.id
+            )).size === data.techniques.length &&
+            data.techniques.every(value =>
+                value &&
+                validAttackID(value.id) &&
+                validAttackName(value.name) &&
+                Array.isArray(value.tactics) &&
+                value.tactics.length > 0 &&
+                value.tactics.length <= 32 &&
+                value.tactics.every(tactic =>
+                    typeof tactic === "string" &&
+                    tactic.length <= 64 &&
+                    /^[a-z]+(-[a-z]+)*$/.test(tactic)
+                )
+            );
+    }
+
+    function createAttackDraft(
+        prefix, loadCatalog, onDirty, onMessage
+    ) {
+        const search = document.getElementById(
+            prefix + "-attack-search"
+        );
+
+        const results = document.getElementById(
+            prefix + "-attack-results"
+        );
+
+        const list = document.getElementById(
+            prefix + "-attack-list"
+        );
+
+        const status = document.getElementById(
+            prefix + "-attack-status"
+        );
+
+        const available = Boolean(
+            search && results && list && status
+        );
+
+        let catalog = null;
+        let assigned = [];
+        let enabled = false;
+        let loading = false;
+        let changed = false;
+        let generation = 0;
+
+        function controls() {
+            if (!available) return;
+
+            search.disabled = !enabled;
+
+            for (const button of
+                results.querySelectorAll("button")) {
+                button.disabled = !enabled ||
+                    assigned.length >= 20;
+            }
+
+            for (const button of
+                list.querySelectorAll("button")) {
+                button.disabled = !enabled;
+            }
+        }
+
+        function renderResults() {
+            if (!available) return;
+
+            results.replaceChildren();
+
+            if (loading) {
+                status.textContent =
+                    "Loading local ATT&CK catalog...";
+                return;
+            }
+
+            if (!catalog) return;
+
+            const query = search.value.trim().toLowerCase();
+
+            if (!query) {
+                status.textContent =
+                    "Enterprise v" + catalog.version +
+                    " | " + catalog.techniques.length +
+                    " techniques | " + assigned.length +
+                    "/20 assigned";
+                return;
+            }
+
+            const matches = catalog.techniques.filter(
+                technique =>
+                    [
+                        technique.id,
+                        technique.name,
+                        ...technique.tactics
+                    ].some(value =>
+                        value.toLowerCase().includes(query)
+                    ) &&
+                    !assigned.some(
+                        value => value.id === technique.id
+                    )
+            );
+
+            status.textContent =
+                matches.length + " matching techniques" +
+                (matches.length > 20
+                    ? " | Showing first 20" : "");
+
+            for (const technique of matches.slice(0, 20)) {
+                const button =
+                    document.createElement("button");
+
+                button.type = "button";
+
+                button.classList.add(
+                    "secondary-button", "attack-result"
+                );
+
+                button.textContent =
+                    technique.id + " - " +
+                    technique.name + " | " +
+                    technique.tactics.join(", ");
+
+                button.addEventListener("click", () => {
+                    if (!enabled ||
+                        assigned.length >= 20 ||
+                        assigned.some(
+                            value => value.id === technique.id
+                        )) {
+                        return;
+                    }
+
+                    assigned.push({
+                        id: technique.id,
+                        name: technique.name,
+                        catalog_version: catalog.version
+                    });
+
+                    changed = true;
+                    search.value = "";
+                    render();
+                    onDirty();
+                });
+
+                results.append(button);
+            }
+
+            controls();
+        }
+
+        function render() {
+            if (!available) return;
+
+            list.replaceChildren();
+
+            for (const technique of assigned) {
+                const button =
+                    document.createElement("button");
+
+                button.type = "button";
+                button.classList.add("event-tag-chip");
+
+                button.textContent =
+                    technique.id + " - " +
+                    technique.name + " \u00d7";
+
+                button.setAttribute?.(
+                    "aria-label",
+                    "Remove technique " + technique.id
+                );
+
+                button.addEventListener("click", () => {
+                    if (!enabled) return;
+
+                    assigned = assigned.filter(
+                        value => value.id !== technique.id
+                    );
+
+                    changed = true;
+                    render();
+                    onDirty();
+                });
+
+                list.append(button);
+            }
+
+            renderResults();
+            controls();
+        }
+
+        async function ensureCatalog() {
+            if (!enabled || loading || catalog) return;
+
+            const current = generation;
+
+            loading = true;
+            renderResults();
+
+            try {
+                const data = await loadCatalog();
+
+                if (generation !== current) return;
+
+                if (!validAttackCatalog(data)) {
+                    throw new Error("Invalid catalog");
+                }
+
+                catalog = data;
+
+            } catch (error) {
+                if (generation === current) {
+                    status.textContent =
+                        "Catalog unavailable. Refocus search to retry.";
+
+                    onMessage(
+                        "Unable to load the local ATT&CK catalog."
+                    );
+                }
+            } finally {
+                if (generation === current) {
+                    loading = false;
+                    renderResults();
+                    controls();
+                }
+            }
+        }
+
+        if (available) {
+            search.addEventListener("focus", ensureCatalog);
+
+            search.addEventListener("input", () => {
+                renderResults();
+                void ensureCatalog();
+            });
+
+            search.addEventListener("keydown", event => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                }
+            });
+        }
+
+        return {
+            setEnabled(value) {
+                enabled = value;
+                controls();
+            },
+
+            reset(values = [], clearCatalog = false) {
+                generation++;
+                loading = false;
+                changed = false;
+
+                assigned = values.map(
+                    value => ({ ...value })
+                );
+
+                if (clearCatalog) catalog = null;
+
+                if (available) {
+                    search.value = "";
+                    status.textContent =
+                        "Search the embedded ATT&CK catalog.";
+                }
+
+                render();
+            },
+
+            read() {
+                return assigned.map(value => value.id);
+            },
+
+            hasChanged() {
+                return changed;
+            }
+        };
+    }
     function createTimeline(
         request,
         onUnauthorized,
@@ -656,6 +975,46 @@
 
             return response.json();
         }
+
+        async function accessAttackCatalog() {
+            const current = generation;
+
+            const response = await request(
+                "/api/attack/catalog", "GET"
+            );
+
+            if (generation !== current) {
+                throw new Error("Investigation changed");
+            }
+
+            if (response.status === 401) {
+                onUnauthorized();
+                throw new Error("Session expired");
+            }
+
+            if (response.status !== 200) {
+                throw new Error("ATT&CK catalog unavailable");
+            }
+
+            const data = await response.json();
+
+            if (generation !== current ||
+                !validAttackCatalog(data)) {
+                throw new Error("Invalid catalog response");
+            }
+
+            return data;
+        }
+
+        const attackDraft = createAttackDraft(
+            "timeline",
+            accessAttackCatalog,
+            () => {
+                dirty = true;
+                controls();
+            },
+            value => message(value)
+        );
 
         const tagDraft = createTagDraft(
             "timeline",
@@ -932,6 +1291,70 @@
                     return;
                 }
 
+                if (data.type === "attack-catalog") {
+                    const requestID = data.requestID;
+
+                    if (!Number.isSafeInteger(requestID) ||
+                        requestID < 1) return;
+
+                    const allowed = () =>
+                        current() &&
+                        connection.connected &&
+                        !connection.uncertain &&
+                        !connection.saving &&
+                        !pending && !blocked && !dirty &&
+                        !timezonePending &&
+                        view === "analyst" &&
+                        Boolean(baseline) &&
+                        !metadataBlocksNavigation();
+
+                    if (!allowed() || connection.attackBusy) {
+                        reply({
+                            type: "attack-result",
+                            requestID,
+                            ok: false
+                        });
+
+                        return;
+                    }
+
+                    connection.attackBusy = true;
+
+                    try {
+                        const catalog =
+                            await accessAttackCatalog();
+
+                        if (!allowed()) {
+                            reply({
+                                type: "attack-result",
+                                requestID,
+                                ok: false
+                            });
+
+                            return;
+                        }
+
+                        reply({
+                            type: "attack-result",
+                            requestID,
+                            ok: true,
+                            catalog
+                        });
+
+                    } catch {
+                        reply({
+                            type: "attack-result",
+                            requestID,
+                            ok: false
+                        });
+
+                    } finally {
+                        connection.attackBusy = false;
+                    }
+
+                    return;
+                }
+
                 if (data.type === "tag-bank") {
                     if (!connection.connected ||
                         connection.uncertain ||
@@ -999,6 +1422,8 @@
                     !baseline ||
                     !validQuickEvent(data.event) ||
                     connection.tagBusy ||
+                    (data.attack_technique_ids !== undefined &&
+                     !validAttackIDs(data.attack_technique_ids)) ||
                     (data.tags !== undefined &&
                      !validTags(data.tags)) ||
                     !validReferences(
@@ -1024,6 +1449,12 @@
 
                 const payload = {
                     ...(data.tags?.length ? { tags: data.tags } : {}),
+                    ...(data.attack_technique_ids?.length
+                        ? {
+                            attack_technique_ids:
+                                data.attack_technique_ids
+                        }
+                        : {}),
                     ...(data.references?.length
                         ? { references: data.references }
                         : {}),
@@ -1373,7 +1804,17 @@
             }
         }
 
+        const attackFilter = document.getElementById(
+            "timeline-attack-filter"
+        );
+
+        attackFilter?.addEventListener(
+            "input", refreshFilters
+        );
+
         function filteredEvents() {
+            const desiredAttack =
+                attackFilter?.value.trim().toLowerCase() || "";
             renderTagFilters();
 
             const desiredTag = tagFilter?.value.trim() || "";
@@ -1382,6 +1823,18 @@
             const visibility = filters.visibility.value;
 
             return events.filter(event => {
+                if (desiredAttack &&
+                    !(event.attack_techniques || []).some(
+                        value =>
+                            value.id.toLowerCase().includes(
+                                desiredAttack
+                            ) ||
+                            value.name.toLowerCase().includes(
+                                desiredAttack
+                            )
+                    )) {
+                    return false;
+                }
                 if (desiredTag &&
                     !(event.tags || []).some(
                         value => sameTag(value, desiredTag)
@@ -1405,6 +1858,9 @@
                     event.description,
                     event.evidence_source,
                     ...(event.tags || []),
+                    ...(event.attack_techniques || []).flatMap(
+                        value => [value.id, value.name]
+                    ),
                     ...(event.attachments || []).map(
                         attachment => attachment.original_name
                     ),
@@ -1424,6 +1880,7 @@
             filters.search.value = "";
 
             if (tagFilter) tagFilter.value = "";
+            if (attackFilter) attackFilter.value = "";
             filterSuggestions?.replaceChildren();
             filters.visibility.value = "all";
             filters.count.textContent = "";
@@ -2187,6 +2644,22 @@ presentation.previous.disabled =
                 addText("p", "Tags: " + event.tags.join(" | "));
             }
 
+            if (!validAttackAssignments(
+                event.attack_techniques
+            )) {
+                throw new Error("Invalid audit classification");
+            }
+
+            if (event.attack_techniques?.length) {
+                addText(
+                    "p",
+                    "MITRE ATT&CK: " +
+                    event.attack_techniques.map(
+                        value => value.id + " - " + value.name
+                    ).join(" | ")
+                );
+            }
+
             if (entry.action === "event_updated") {
                 if (!entry.before || !entry.after ||
                     entry.before.event_id !== entry.event_id ||
@@ -2203,7 +2676,8 @@ presentation.previous.disabled =
                     ["timestamp", "Source timestamp"],
                     ["attachments", "Evidence attachments"],
                     ["references", "Evidence URL references"],
-                    ["tags", "Event tags"]
+                    ["tags", "Event tags"],
+                    ["attack_techniques", "MITRE ATT&CK classification"]
                 ];
 
                 const changes = document.createElement("details");
@@ -2432,6 +2906,9 @@ presentation.previous.disabled =
 
             referenceDraft.setEnabled(available);
             tagDraft.setEnabled(available && view !== "presenter");
+            attackDraft.setEnabled(
+                available && view !== "presenter"
+            );
 
             ui.submit.disabled = !available;
             ui.cancel.disabled = pending ||
@@ -2467,6 +2944,7 @@ presentation.previous.disabled =
         function clearForm(keepPreferences = true) {
             referenceDraft.reset();
             tagDraft.reset([], !keepPreferences);
+            attackDraft.reset([], !keepPreferences);
             selected = null;
             pendingFiles = [];
             retainedAttachments = [];
@@ -2544,6 +3022,7 @@ presentation.previous.disabled =
                     typeof event.description !== "string" ||
                     typeof event.evidence_source !== "string" ||
                     !validAttachments(event.attachments) ||
+                    !validAttackAssignments(event.attack_techniques) ||
                     (event.tags !== undefined &&
                      !validTags(event.tags)) ||
                     (event.references !== undefined &&
@@ -2653,6 +3132,7 @@ presentation.previous.disabled =
 
             referenceDraft.reset(event.references || []);
             tagDraft.reset(event.tags || []);
+            attackDraft.reset(event.attack_techniques || []);
 
             retainedAttachments = [
                 ...(event.attachments || [])
@@ -2788,6 +3268,24 @@ presentation.previous.disabled =
                     tags.classList.add("event-tags-display");
                     tags.textContent = "Tags: " + event.tags.join(" | ");
                     item.append(tags);
+                }
+
+                if (event.attack_techniques?.length) {
+                    const classification =
+                        document.createElement("p");
+
+                    classification.classList.add(
+                        "event-tags-display"
+                    );
+
+                    classification.textContent =
+                        "MITRE ATT&CK: " +
+                        event.attack_techniques.map(
+                            value => value.id + " - " +
+                                value.name
+                        ).join(" | ");
+
+                    item.append(classification);
                 }
 
                 if (event.attachments?.length) {
@@ -3100,6 +3598,10 @@ presentation.previous.disabled =
                 !payload.timezone || !payload.title) {
                 message("Date, time, timezone and title are required.");
                 return;
+            }
+
+            if (attackDraft.hasChanged()) {
+                payload.attack_technique_ids = attackDraft.read();
             }
 
             if (selected || tags.length) {

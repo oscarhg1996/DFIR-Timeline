@@ -20,6 +20,9 @@ func validUTC(value time.Time) bool {
 }
 
 func (e Event) Validate() error {
+	if err := ValidateAttackTechniques(e.AttackTechniques); err != nil {
+		return err
+	}
 	if err := ValidateTags(e.Tags); err != nil {
 		return err
 	}

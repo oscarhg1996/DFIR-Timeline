@@ -525,6 +525,325 @@
             }
         };
     }
+    function validAttackID(value) {
+        return typeof value === "string" &&
+            /^T[0-9]{4}(\.[0-9]{3})?$/.test(value);
+    }
+
+    function validAttackName(value) {
+        return typeof value === "string" &&
+            value.length > 0 &&
+            value.trim() === value &&
+            Array.from(value).length <= 250 &&
+            !/[\p{Cc}\p{Cf}\p{Cs}\uFFFD]/u.test(value);
+    }
+
+    function validAttackIDs(values) {
+        return Array.isArray(values) &&
+            values.length <= 20 &&
+            values.every(validAttackID) &&
+            new Set(values).size === values.length;
+    }
+
+    function validAttackAssignments(values) {
+        if (values === undefined) return true;
+
+        return Array.isArray(values) &&
+            validAttackIDs(values.map(value => value?.id)) &&
+            values.every(value =>
+                validAttackName(value.name) &&
+                typeof value.catalog_version === "string" &&
+                /^[0-9]{1,4}\.[0-9]{1,4}$/.test(
+                    value.catalog_version
+                )
+            );
+    }
+
+    function validAttackCatalog(data) {
+        return data?.schema_version === 1 &&
+            data.domain === "enterprise-attack" &&
+            typeof data.version === "string" &&
+            /^[0-9]{1,4}\.[0-9]{1,4}$/.test(data.version) &&
+            Array.isArray(data.techniques) &&
+            data.techniques.length >= 500 &&
+            data.techniques.length <= 2000 &&
+            new Set(data.techniques.map(
+                value => value?.id
+            )).size === data.techniques.length &&
+            data.techniques.every(value =>
+                value &&
+                validAttackID(value.id) &&
+                validAttackName(value.name) &&
+                Array.isArray(value.tactics) &&
+                value.tactics.length > 0 &&
+                value.tactics.length <= 32 &&
+                value.tactics.every(tactic =>
+                    typeof tactic === "string" &&
+                    tactic.length <= 64 &&
+                    /^[a-z]+(-[a-z]+)*$/.test(tactic)
+                )
+            );
+    }
+
+    function createAttackDraft(
+        prefix, loadCatalog, onDirty, onMessage
+    ) {
+        const search = document.getElementById(
+            prefix + "-attack-search"
+        );
+
+        const results = document.getElementById(
+            prefix + "-attack-results"
+        );
+
+        const list = document.getElementById(
+            prefix + "-attack-list"
+        );
+
+        const status = document.getElementById(
+            prefix + "-attack-status"
+        );
+
+        const available = Boolean(
+            search && results && list && status
+        );
+
+        let catalog = null;
+        let assigned = [];
+        let enabled = false;
+        let loading = false;
+        let changed = false;
+        let generation = 0;
+
+        function controls() {
+            if (!available) return;
+
+            search.disabled = !enabled;
+
+            for (const button of
+                results.querySelectorAll("button")) {
+                button.disabled = !enabled ||
+                    assigned.length >= 20;
+            }
+
+            for (const button of
+                list.querySelectorAll("button")) {
+                button.disabled = !enabled;
+            }
+        }
+
+        function renderResults() {
+            if (!available) return;
+
+            results.replaceChildren();
+
+            if (loading) {
+                status.textContent =
+                    "Loading local ATT&CK catalog...";
+                return;
+            }
+
+            if (!catalog) return;
+
+            const query = search.value.trim().toLowerCase();
+
+            if (!query) {
+                status.textContent =
+                    "Enterprise v" + catalog.version +
+                    " | " + catalog.techniques.length +
+                    " techniques | " + assigned.length +
+                    "/20 assigned";
+                return;
+            }
+
+            const matches = catalog.techniques.filter(
+                technique =>
+                    [
+                        technique.id,
+                        technique.name,
+                        ...technique.tactics
+                    ].some(value =>
+                        value.toLowerCase().includes(query)
+                    ) &&
+                    !assigned.some(
+                        value => value.id === technique.id
+                    )
+            );
+
+            status.textContent =
+                matches.length + " matching techniques" +
+                (matches.length > 20
+                    ? " | Showing first 20" : "");
+
+            for (const technique of matches.slice(0, 20)) {
+                const button =
+                    document.createElement("button");
+
+                button.type = "button";
+
+                button.classList.add(
+                    "secondary-button", "attack-result"
+                );
+
+                button.textContent =
+                    technique.id + " - " +
+                    technique.name + " | " +
+                    technique.tactics.join(", ");
+
+                button.addEventListener("click", () => {
+                    if (!enabled ||
+                        assigned.length >= 20 ||
+                        assigned.some(
+                            value => value.id === technique.id
+                        )) {
+                        return;
+                    }
+
+                    assigned.push({
+                        id: technique.id,
+                        name: technique.name,
+                        catalog_version: catalog.version
+                    });
+
+                    changed = true;
+                    search.value = "";
+                    render();
+                    onDirty();
+                });
+
+                results.append(button);
+            }
+
+            controls();
+        }
+
+        function render() {
+            if (!available) return;
+
+            list.replaceChildren();
+
+            for (const technique of assigned) {
+                const button =
+                    document.createElement("button");
+
+                button.type = "button";
+                button.classList.add("event-tag-chip");
+
+                button.textContent =
+                    technique.id + " - " +
+                    technique.name + " \u00d7";
+
+                button.setAttribute?.(
+                    "aria-label",
+                    "Remove technique " + technique.id
+                );
+
+                button.addEventListener("click", () => {
+                    if (!enabled) return;
+
+                    assigned = assigned.filter(
+                        value => value.id !== technique.id
+                    );
+
+                    changed = true;
+                    render();
+                    onDirty();
+                });
+
+                list.append(button);
+            }
+
+            renderResults();
+            controls();
+        }
+
+        async function ensureCatalog() {
+            if (!enabled || loading || catalog) return;
+
+            const current = generation;
+
+            loading = true;
+            renderResults();
+
+            try {
+                const data = await loadCatalog();
+
+                if (generation !== current) return;
+
+                if (!validAttackCatalog(data)) {
+                    throw new Error("Invalid catalog");
+                }
+
+                catalog = data;
+
+            } catch (error) {
+                if (generation === current) {
+                    status.textContent =
+                        "Catalog unavailable. Refocus search to retry.";
+
+                    onMessage(
+                        "Unable to load the local ATT&CK catalog."
+                    );
+                }
+            } finally {
+                if (generation === current) {
+                    loading = false;
+                    renderResults();
+                    controls();
+                }
+            }
+        }
+
+        if (available) {
+            search.addEventListener("focus", ensureCatalog);
+
+            search.addEventListener("input", () => {
+                renderResults();
+                void ensureCatalog();
+            });
+
+            search.addEventListener("keydown", event => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                }
+            });
+        }
+
+        return {
+            setEnabled(value) {
+                enabled = value;
+                controls();
+            },
+
+            reset(values = [], clearCatalog = false) {
+                generation++;
+                loading = false;
+                changed = false;
+
+                assigned = values.map(
+                    value => ({ ...value })
+                );
+
+                if (clearCatalog) catalog = null;
+
+                if (available) {
+                    search.value = "";
+                    status.textContent =
+                        "Search the embedded ATT&CK catalog.";
+                }
+
+                render();
+            },
+
+            read() {
+                return assigned.map(value => value.id);
+            },
+
+            hasChanged() {
+                return changed;
+            }
+        };
+    }
     const names = [
         "case", "form", "date", "time", "zone",
         "title", "description", "source",
@@ -608,6 +927,44 @@
             });
         });
     }
+
+    let attackRequestID = 0;
+    let attackRequest = null;
+
+    function accessAttackCatalog() {
+        return new Promise((resolve, reject) => {
+            if (!connected || pending ||
+                terminated || uncertain || attackRequest) {
+                reject(new Error("Catalog unavailable"));
+                return;
+            }
+
+            const requestID = ++attackRequestID;
+
+            const timeout = setTimeout(() => {
+                if (attackRequest?.requestID === requestID) {
+                    attackRequest = null;
+                    reject(new Error("Catalog request timed out"));
+                }
+            }, 15000);
+
+            attackRequest = {
+                requestID, resolve, reject, timeout
+            };
+
+            channel.postMessage({
+                type: "attack-catalog",
+                requestID
+            });
+        });
+    }
+
+    const attackDraft = createAttackDraft(
+        "quick",
+        accessAttackCatalog,
+        () => { dirty = true; },
+        value => { ui.status.textContent = value; }
+    );
 
     const tagDraft = createTagDraft(
         "quick",
@@ -752,6 +1109,7 @@
 
         referenceDraft.setEnabled(!disabled && !uncertain);
         tagDraft.setEnabled(!disabled && !uncertain);
+        attackDraft.setEnabled(!disabled && !uncertain);
 
         ui.submit.disabled = disabled || uncertain;
     }
@@ -759,6 +1117,14 @@
     function clearInput(all = false) {
         referenceDraft.reset();
         tagDraft.reset([], all);
+        attackDraft.reset([], all);
+
+        if (attackRequest) {
+            const request = attackRequest;
+            attackRequest = null;
+            clearTimeout(request.timeout);
+            request.reject(new Error("Catalog request cancelled"));
+        }
 
         if (tagRequest) {
             const request = tagRequest;
@@ -869,6 +1235,25 @@
             controls();
             break;
 
+        case "attack-result": {
+            if (!attackRequest ||
+                data.requestID !== attackRequest.requestID) {
+                return;
+            }
+
+            const request = attackRequest;
+            attackRequest = null;
+            clearTimeout(request.timeout);
+
+            if (data.ok === true) {
+                request.resolve(data.catalog);
+            } else {
+                request.reject(new Error("Catalog request rejected"));
+            }
+
+            break;
+        }
+
         case "tag-result":
             if (!tagRequest ||
                 data.requestID !== tagRequest.requestID) {
@@ -966,6 +1351,11 @@
             sequence,
             ...(references.length ? { references } : {}),
             ...(tags.length ? { tags } : {}),
+            ...(attackDraft.read().length
+                ? {
+                    attack_technique_ids: attackDraft.read()
+                }
+                : {}),
             ...(selectedFiles.length ? {
                 files: selectedFiles
             } : {}),

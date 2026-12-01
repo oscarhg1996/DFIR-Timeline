@@ -21,6 +21,7 @@ var timelineIDPattern = regexp.MustCompile(
 )
 
 type timelineEventRequest struct {
+	AttackTechniqueIDs     []string             `json:"attack_technique_ids"`
 	Tags                   []string             `json:"tags"`
 	References             []timeline.Reference `json:"references"`
 	RetainedAttachmentIDs  []string             `json:"retained_attachment_ids"`
@@ -128,6 +129,11 @@ func writeTimelineError(
 		status = http.StatusBadRequest
 		code = "invalid_event"
 		message = "Review the event fields and source timestamp."
+
+	case errors.Is(err, timeline.ErrInvalidAttackTechnique):
+		status = http.StatusBadRequest
+		code = "invalid_attack_technique"
+		message = "Review the assigned ATT&CK techniques."
 
 	case errors.Is(err, timeline.ErrInvalidTag):
 		status = http.StatusBadRequest
@@ -294,7 +300,7 @@ func registerTimelineRoutes(
 				"date", "time", "timezone",
 				"utc_offset", "title", "description",
 				"evidence_source",
-				"references", "tags",
+				"references", "tags", "attack_technique_ids",
 				"hidden_from_presentation",
 				"presentation_color",
 			)
@@ -436,7 +442,17 @@ func registerTimelineRoutes(
 			return
 		}
 
+		techniques, err := timeline.ResolveAttackTechniques(
+			request.AttackTechniqueIDs,
+		)
+
+		if err != nil {
+			writeTimelineError(w, err)
+			return
+		}
+
 		input := timeline.EventInput{
+			AttackTechniques:  techniques,
 			Tags:              request.Tags,
 			References:        request.References,
 			PresentationColor: request.PresentationColor,

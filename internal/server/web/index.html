@@ -667,6 +667,35 @@
             <div id="timeline-tag-list"
                  class="event-tag-list"></div>
         </details>
+        <details class="event-tag-field">
+            <summary>MITRE ATT&amp;CK (optional)</summary>
+
+            <div class="form-field">
+                <label for="timeline-attack-search">
+                    Search techniques
+                </label>
+
+                <input id="timeline-attack-search"
+                       type="search"
+                       maxlength="250"
+                       autocomplete="off"
+                       placeholder="Technique ID, name or tactic"
+                       disabled>
+            </div>
+
+            <p id="timeline-attack-status"
+               class="muted" role="status">
+                Search the embedded ATT&amp;CK catalog.
+            </p>
+
+            <div id="timeline-attack-results"
+                 class="attack-results"></div>
+
+            <p class="muted">Assigned techniques</p>
+
+            <div id="timeline-attack-list"
+                 class="event-tag-list"></div>
+        </details>
 <details class="reference-field">
     <summary>Evidence URL references</summary>
 
@@ -780,6 +809,17 @@
                maxlength="128" autocomplete="off"
                list="timeline-filter-tags">
         <datalist id="timeline-filter-tags"></datalist>
+    </div>
+
+    <div class="form-field">
+        <label for="timeline-attack-filter">
+            ATT&amp;CK classification
+        </label>
+        <input id="timeline-attack-filter"
+               type="search"
+               maxlength="250"
+               autocomplete="off"
+               placeholder="Technique ID or name">
     </div>
 
     <button id="timeline-filter-clear"
