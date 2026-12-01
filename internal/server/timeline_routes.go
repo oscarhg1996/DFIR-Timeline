@@ -181,6 +181,10 @@ func registerTimelineRoutes(
 	expectedOrigin string,
 ) {
 
+	registerEvidenceAccessRoutes(
+		mux, manager, store, expectedOrigin,
+	)
+
 	evidenceUploadGate := make(chan struct{}, 1)
 	protect := func(handler http.HandlerFunc) http.Handler {
 		return requirePassiveSession(manager, handler)
