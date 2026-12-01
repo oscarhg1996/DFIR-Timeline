@@ -2279,6 +2279,151 @@
             ) || [];
         }
 
+        let pdfExportPending = false;
+
+        const pdfExportButton = document.getElementById(
+            "timeline-export-pdf"
+        );
+
+        async function exportPDF() {
+            if (view !== "presenter" ||
+                pending || blocked || dirty ||
+                pdfExportPending ||
+                metadataBlocksNavigation() ||
+                !UUID.test(identifier ?? "") ||
+                !HASH.test(baseline?.version_token ?? "")) {
+                return;
+            }
+
+            const id = identifier;
+            const original = baseline;
+            const activeGeneration = generation;
+
+            const current = () =>
+                identifier === id &&
+                generation === activeGeneration &&
+                baseline === original &&
+                view === "presenter" &&
+                !pending && !blocked && !dirty &&
+                !metadataBlocksNavigation();
+
+            pdfExportPending = true;
+            pdfExportButton.disabled = true;
+            pdfExportButton.textContent = "Preparing PDF...";
+
+            try {
+                const incidentResponse = await request(
+                    "/api/incidents/" + id, "GET"
+                );
+
+                if (!current()) return;
+
+                if (incidentResponse.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (!incidentResponse.ok) {
+                    throw new Error("Investigation unavailable");
+                }
+
+                const incident = await incidentResponse.json();
+
+                if (!current()) return;
+
+                if (incident.record?.incident_id !== id ||
+                    !HASH.test(incident.version_token ?? "") ||
+                    typeof incident.record?.metadata?.title !== "string") {
+                    throw new Error("Invalid investigation");
+                }
+
+                if (!window.confirm(
+                    "Export PDF for " +
+                    incident.record.metadata.title +
+                    "?\n\n" +
+                    "All saved events visible in Presenter " +
+                    "will be included. Temporary filters " +
+                    "will not limit the export."
+                )) {
+                    return;
+                }
+
+                if (!current()) return;
+
+                pdfExportButton.textContent = "Exporting PDF...";
+
+                const response = await request(
+                    "/api/incidents/" + id +
+                        "/timeline/export/pdf",
+                    "POST",
+                    {
+                        confirm: true,
+                        incident_version: incident.version_token,
+                        timeline_version: original.version_token
+                    }
+                );
+
+                if (!current()) return;
+
+                if (response.status === 401) {
+                    onUnauthorized();
+                    return;
+                }
+
+                if (response.status === 409) {
+                    message(
+                        "Investigation changed or is unavailable. " +
+                        "Refresh before exporting."
+                    );
+                    return;
+                }
+
+                if (response.status === 429) {
+                    message("Another PDF export is in progress.");
+                    return;
+                }
+
+                if (!response.ok ||
+                    response.headers.get("Content-Type") !==
+                        "application/pdf") {
+                    throw new Error("PDF export failed");
+                }
+
+                const blob = await response.blob();
+
+                if (!current()) return;
+
+                if (blob.size === 0) {
+                    throw new Error("Empty PDF");
+                }
+
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+
+                try {
+                    link.href = url;
+                    link.download = "DFIR-Timeline-" + id + ".pdf";
+                    document.body.append(link);
+                    link.click();
+
+                    message("PDF export completed.");
+                } finally {
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }
+            } catch {
+                if (current()) {
+                    message("Unable to export PDF. Refresh and try again.");
+                }
+            } finally {
+                pdfExportPending = false;
+                pdfExportButton.disabled = false;
+                pdfExportButton.textContent = "Export PDF";
+            }
+        }
+
+        pdfExportButton.addEventListener("click", exportPDF);
+
         function renderPresentation() {
             if (view !== "presenter") {
                 clearPresentation();

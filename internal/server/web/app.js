@@ -663,7 +663,12 @@
             cache: "no-store",
             redirect: "error",
             referrerPolicy: "no-referrer",
-            signal: AbortSignal.timeout(10000),
+            signal: AbortSignal.timeout(
+                method === "POST" &&
+                /^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/export\/pdf$/.test(path)
+                    ? 50000
+                    : 10000
+            ),
             headers
         };
 
@@ -1497,7 +1502,12 @@
                 if (!(/^\/api\/incidents\/[0-9a-f-]{36}\/(?:timeline|events(?:\/[0-9a-f-]{36})?)$/.test(path) ||
                       (method === "POST" &&
                      /^\/api\/incidents\/[0-9a-f-]{36}\/events\/[0-9a-f-]{36}\/attachments\/[0-9a-f-]{36}\/(?:verify|open|reveal)$/.test(path)) ||
-                    (method === "GET" &&/^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/audit\?version=[0-9a-f]{64}(?:&before=[1-9][0-9]{0,4})?$/.test(path))) ||
+                    (method === "POST" &&
+                     /^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/export\/pdf$/.test(path)) ||
+
+(method === "GET" &&
+                     /^\/api\/incidents\/[0-9a-f-]{36}$/.test(path)) ||
+(method === "GET" &&/^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/audit\?version=[0-9a-f]{64}(?:&before=[1-9][0-9]{0,4})?$/.test(path))) ||
                     !["GET", "POST", "PUT", "DELETE"].includes(method)) {
                     throw new Error("Invalid timeline request");
                 }

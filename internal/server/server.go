@@ -84,6 +84,14 @@ func newWorkspaceSessionServer(
 	}
 
 	if enableIncidents {
+		registerReportRoutes(
+			mux,
+			manager,
+			incidentStore,
+			store,
+			"http://"+expectedHost,
+		)
+
 		registerIncidentRoutes(
 			mux,
 			manager,
