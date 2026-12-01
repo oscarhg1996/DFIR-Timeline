@@ -268,6 +268,12 @@ func (d Document) Edit(
 		after.Attachments = cloneAttachments(before.Attachments)
 	}
 
+	// Omitted references preserve existing evidence URLs.
+	// An explicit empty list removes all URL associations.
+	if input.References == nil {
+		after.References = cloneReferences(before.References)
+	}
+
 	after.ID = before.ID
 	after.CreatedAt = before.CreatedAt
 	after.CreatedBy = before.CreatedBy
@@ -278,6 +284,7 @@ func (d Document) Edit(
 		after.HiddenFromPresentation == before.HiddenFromPresentation &&
 		after.PresentationColor == before.PresentationColor &&
 		after.Timestamp == before.Timestamp &&
+		slices.Equal(after.References, before.References) &&
 		slices.Equal(after.Attachments, before.Attachments) {
 		return d.clone(), nil
 	}
