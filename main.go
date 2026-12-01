@@ -17,7 +17,7 @@ import (
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
 )
 
-const version = "0.5.0-dev"
+const version = "0.6.0-dev"
 
 func applicationBanner() string {
 	return fmt.Sprintf("DFIR-Timeline v%s", version)
@@ -223,7 +223,13 @@ func runApplicationWithWorkspace(
 		return nil
 
 	case <-app.RestartRequested():
-		fmt.Println("Restarting application...")
+		exiting := app.ExitRequested()
+
+		if exiting {
+			fmt.Println("Exiting application...")
+		} else {
+			fmt.Println("Restarting application...")
+		}
 
 		shutdownCtx, cancel := context.WithTimeout(
 			context.Background(),
@@ -247,6 +253,11 @@ func runApplicationWithWorkspace(
 				"restart termination: %w",
 				shutdownCtx.Err(),
 			)
+		}
+
+		if exiting {
+			fmt.Println("Application stopped.")
+			return nil
 		}
 
 		return errRestartRequested

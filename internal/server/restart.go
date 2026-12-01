@@ -12,6 +12,7 @@ type restartCoordinator struct {
 
 	active    int
 	requested bool
+	exiting   bool
 	signal    chan struct{}
 }
 
@@ -44,6 +45,21 @@ func (s *restartCoordinator) endOperation() {
 // requestRestart accepts a restart only when the
 // restart request itself is the sole active request.
 func (s *restartCoordinator) requestRestart() bool {
+	return s.requestLifecycle(false)
+}
+
+func (s *restartCoordinator) requestExit() bool {
+	return s.requestLifecycle(true)
+}
+
+func (s *restartCoordinator) isExitRequested() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.requested && s.exiting
+}
+
+func (s *restartCoordinator) requestLifecycle(exit bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -52,6 +68,7 @@ func (s *restartCoordinator) requestRestart() bool {
 	}
 
 	s.requested = true
+	s.exiting = exit
 	close(s.signal)
 
 	return true
@@ -73,7 +90,7 @@ func (s *restartCoordinator) guard(
 
 				http.Error(
 					w,
-					"Application restarting",
+					"Application stopping",
 					http.StatusServiceUnavailable,
 				)
 

@@ -222,3 +222,11 @@ func (s *ApplicationServer) RestartRequested() <-chan struct{} {
 
 	return s.storage.restart.requestedSignal()
 }
+
+// ExitRequested reports whether the accepted lifecycle
+// request terminates the application instead of restarting.
+func (s *ApplicationServer) ExitRequested() bool {
+	return s.storage != nil &&
+		s.storage.restart != nil &&
+		s.storage.restart.isExitRequested()
+}

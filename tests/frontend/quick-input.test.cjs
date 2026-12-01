@@ -165,7 +165,9 @@ function harness(options = {}) {
         File,
         BroadcastChannel: MockChannel,
         setInterval: () => 1,
-        clearInterval: () => {}
+        clearInterval: () => {},
+        setTimeout: () => 1,
+        clearTimeout: () => {}
     });
 
     return {
@@ -717,4 +719,80 @@ test("Popup clears URL references on session closure", async () => {
 
     assert.equal(h.ui("reference-url").value, "");
     assert.equal(h.ui("reference-add").disabled, true);
+});
+
+test("Quick Input submits selected ATT&CK technique IDs",
+async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await enter(h);
+
+    const search = h.ui("attack-search");
+
+    search.value = "PowerShell";
+
+    const pending = search.fire("focus");
+
+    const request = channel.messages.find(
+        message => message.type === "attack-catalog"
+    );
+
+    assert.ok(request);
+
+    channel.receive({
+        type: "attack-result",
+        requestID: request.requestID,
+        ok: true,
+        catalog: {
+            schema_version: 1,
+            domain: "enterprise-attack",
+            version: "20.1",
+            techniques: [
+                {
+                    id: "T1059.001",
+                    name: "PowerShell",
+                    tactics: ["execution"],
+                    subtechnique: true
+                },
+                ...Array.from({ length: 499 }, (_, i) => ({
+                    id: "T" + String(2000 + i),
+                    name: "Synthetic technique " + i,
+                    tactics: ["execution"],
+                    subtechnique: false
+                }))
+            ]
+        }
+    });
+
+    await pending;
+
+    const results = h.ui("attack-results");
+
+    assert.equal(results.children.length, 1);
+
+    await results.children[0].fire("click");
+
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    assert.ok(submission);
+
+    assert.deepEqual(
+        Array.from(submission.attack_technique_ids),
+        ["T1059.001"]
+    );
+
+    assert.equal(
+        submission.attack_techniques,
+        undefined
+    );
+
+    assert.equal(
+        submission.session_token,
+        undefined
+    );
 });

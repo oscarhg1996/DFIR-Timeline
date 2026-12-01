@@ -1511,5 +1511,113 @@
         return;
     }
 
+    const exitButton = document.getElementById(
+        "application-exit"
+    );
+
+    let exitPending = false;
+
+    exitButton?.addEventListener("click", async () => {
+        if (exitPending) return;
+
+        if (sessionToken === null ||
+            currentInvestigator === null ||
+            profileUI.workspace.hidden) {
+            window.alert(
+                "Authenticate before exiting, or use Ctrl+C " +
+                "in the application console."
+            );
+            return;
+        }
+
+        if (profilePending ||
+            settingsPending ||
+            recoveryPending ||
+            !settingsUI.section.hidden ||
+            incidentCatalog?.isCreationPending() ||
+            incidentCatalog?.hasUnresolvedEdits()) {
+            window.alert(
+                "Save or cancel pending changes, close Settings " +
+                "and close Quick Input before exiting."
+            );
+            return;
+        }
+
+        if (!window.confirm(
+            "Exit DFIR-Timeline?\n\n" +
+            "Saved investigation data will remain on disk. " +
+            "The local application will stop."
+        )) {
+            return;
+        }
+
+        exitPending = true;
+        exitButton.disabled = true;
+
+        const main = document.querySelector("main");
+
+        if (main) main.inert = true;
+
+        const activeToken = sessionToken;
+
+        try {
+            const response = await profileRequest(
+                "/api/application/exit",
+                "POST",
+                { confirm: true }
+            );
+
+            if (sessionToken !== activeToken) {
+                throw new Error("Session changed");
+            }
+
+            if (response.status === 401) {
+                offerSessionRecovery();
+                return;
+            }
+
+            if (response.status === 409) {
+                window.alert(
+                    "Another application operation is active. " +
+                    "Exit was not accepted. Please try again."
+                );
+                return;
+            }
+
+            if (response.status !== 202) {
+                throw new Error("Exit not confirmed");
+            }
+
+            const result = await response.json();
+
+            if (result?.status !== "exiting") {
+                throw new Error("Invalid exit response");
+            }
+
+            lockWorkspace(
+                "Application exit accepted. " +
+                "You may close this browser tab."
+            );
+
+            workspaceStatus.textContent =
+                "Application exiting";
+
+            exitButton.hidden = true;
+
+        } catch {
+            window.alert(
+                "Application exit could not be confirmed. " +
+                "Check the application console before retrying."
+            );
+
+        } finally {
+            exitPending = false;
+
+            if (main) main.inert = false;
+
+            exitButton.disabled = false;
+        }
+    });
+
     authenticate();
 })();

@@ -1412,3 +1412,282 @@ test("Quick Input heartbeat does not make authenticated requests", async () => {
         "heartbeat"
     );
 });
+
+function syntheticAttackCatalog() {
+    return {
+        schema_version: 1,
+        domain: "enterprise-attack",
+        version: "20.1",
+        techniques: [
+            {
+                id: "T1059.001",
+                name: "PowerShell",
+                tactics: ["execution"],
+                subtechnique: true
+            },
+            {
+                id: "T1566",
+                name: "Phishing",
+                tactics: ["initial-access"],
+                subtechnique: false
+            },
+            ...Array.from({ length: 498 }, (_, i) => ({
+                id: "T" + String(2000 + i),
+                name: "Synthetic technique " + i,
+                tactics: ["execution"],
+                subtechnique: false
+            }))
+        ]
+    };
+}
+
+function powerShellClassification() {
+    return {
+        id: "T1059.001",
+        name: "PowerShell",
+        catalog_version: "20.1"
+    };
+}
+
+test("ATT&CK selector loads the local catalog and submits IDs",
+async () => {
+    const h = harness();
+
+    await open(h);
+    await enterEvent(h);
+
+    h.queue(200, syntheticAttackCatalog());
+
+    const search = h.ui("attack-search");
+
+    search.value = "PowerShell";
+
+    await search.fire("focus");
+
+    const results = h.ui("attack-results");
+
+    assert.equal(results.children.length, 1);
+
+    assert.match(
+        results.children[0].textContent,
+        /T1059\.001.*PowerShell/
+    );
+
+    assert.equal(
+        h.requests.at(-1).path,
+        "/api/attack/catalog"
+    );
+
+    assert.equal(h.requests.at(-1).method, "GET");
+
+    await results.children[0].fire("click");
+
+    assert.equal(h.ui("attack-list").children.length, 1);
+    assert.equal(h.controller.blocksNavigation(), true);
+
+    h.queue(201, snapshot([
+        eventRecord({
+            attack_techniques: [
+                powerShellClassification()
+            ]
+        })
+    ], 1, HASH_B));
+
+    await h.ui("form").fire("submit");
+
+    const request = h.requests.at(-1);
+
+    assert.equal(request.method, "POST");
+
+    assert.deepEqual(
+        Array.from(request.payload.attack_technique_ids),
+        ["T1059.001"]
+    );
+
+    assert.equal(
+        request.payload.attack_techniques,
+        undefined
+    );
+
+    assert.equal(h.ui("attack-list").children.length, 0);
+
+    assert.match(
+        allText(h.ui("list")),
+        /T1059\.001.*PowerShell/
+    );
+});
+
+test("ATT&CK malformed catalog cannot produce selections",
+async () => {
+    const h = harness();
+
+    await open(h);
+
+    h.queue(200, {
+        schema_version: 1,
+        domain: "enterprise-attack",
+        version: "20.1",
+        techniques: [
+            {
+                id: "invalid",
+                name: "Invalid technique",
+                tactics: ["execution"]
+            }
+        ]
+    });
+
+    const search = h.ui("attack-search");
+
+    search.value = "invalid";
+
+    await search.fire("focus");
+
+    assert.equal(
+        h.ui("attack-results").children.length,
+        0
+    );
+
+    assert.equal(
+        h.ui("attack-list").children.length,
+        0
+    );
+});
+
+test("ATT&CK classification filtering matches technique names",
+async () => {
+    const h = harness();
+
+    await open(h, snapshot([
+        eventRecord({
+            title: "Classified synthetic event",
+            attack_techniques: [
+                powerShellClassification()
+            ]
+        }),
+        eventRecord({
+            event_id:
+                "00000000-0000-4000-8000-000000000003",
+            title: "Unclassified synthetic event"
+        })
+    ], 2));
+
+    assert.equal(h.ui("list").children.length, 2);
+
+    h.ui("attack-filter").value = "powershell";
+
+    await h.ui("attack-filter").fire("input");
+
+    assert.equal(h.ui("list").children.length, 1);
+
+    assert.match(
+        allText(h.ui("list")),
+        /Classified synthetic event/
+    );
+
+    await h.ui("filter-clear").fire("click");
+
+    assert.equal(h.ui("attack-filter").value, "");
+    assert.equal(h.ui("list").children.length, 2);
+});
+
+test("Ordinary event editing omits unchanged ATT&CK assignments",
+async () => {
+    const h = harness();
+
+    const original = eventRecord({
+        attack_techniques: [
+            powerShellClassification()
+        ]
+    });
+
+    await open(h, snapshot([original], 1));
+
+    const edit = h.ui("list")
+        .querySelectorAll("button")
+        .find(button =>
+            button.textContent === "Edit Event"
+        );
+
+    assert.ok(edit);
+
+    await edit.fire("click");
+
+    assert.equal(h.ui("attack-list").children.length, 1);
+
+    h.ui("title").value = "Updated synthetic event";
+    await h.ui("title").fire("input");
+
+    h.queue(200, snapshot([
+        eventRecord({
+            ...original,
+            title: "Updated synthetic event",
+            revision: 2
+        })
+    ], 2, HASH_B));
+
+    await h.ui("form").fire("submit");
+
+    const request = h.requests.at(-1);
+
+    assert.equal(request.method, "PUT");
+
+    assert.equal(
+        Object.hasOwn(
+            request.payload,
+            "attack_technique_ids"
+        ),
+        false
+    );
+});
+
+test("Removing all ATT&CK assignments submits an empty array",
+async () => {
+    const h = harness();
+
+    await open(h, snapshot([
+        eventRecord({
+            attack_techniques: [
+                powerShellClassification()
+            ]
+        })
+    ], 1));
+
+    const edit = h.ui("list")
+        .querySelectorAll("button")
+        .find(button =>
+            button.textContent === "Edit Event"
+        );
+
+    assert.ok(edit);
+
+    await edit.fire("click");
+
+    await h.ui("attack-list")
+        .children[0].fire("click");
+
+    assert.equal(
+        h.ui("attack-list").children.length,
+        0
+    );
+
+    h.queue(200, snapshot([
+        eventRecord({ revision: 2 })
+    ], 2, HASH_B));
+
+    await h.ui("form").fire("submit");
+
+    const request = h.requests.at(-1);
+
+    assert.equal(request.method, "PUT");
+
+    assert.ok(
+        Array.isArray(
+            request.payload.attack_technique_ids
+        )
+    );
+
+    assert.equal(
+        request.payload.attack_technique_ids.length,
+        0
+    );
+});

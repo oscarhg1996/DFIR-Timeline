@@ -18,6 +18,26 @@ func registerRestartRoutes(
 	coordinator *restartCoordinator,
 	expectedOrigin string,
 ) {
+	registerLifecycleRoute(
+		mux, manager, profileStore, storage,
+		coordinator, expectedOrigin, false,
+	)
+
+	registerLifecycleRoute(
+		mux, manager, profileStore, storage,
+		coordinator, expectedOrigin, true,
+	)
+}
+
+func registerLifecycleRoute(
+	mux *http.ServeMux,
+	manager *sessionManager,
+	profileStore *profile.Store,
+	storage *storageSettings,
+	coordinator *restartCoordinator,
+	expectedOrigin string,
+	exit bool,
+) {
 	handler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			if !validateSettingsOrigin(
@@ -89,7 +109,15 @@ func registerRestartRoutes(
 				return
 			}
 
-			if !coordinator.requestRestart() {
+			var accepted bool
+
+			if exit {
+				accepted = coordinator.requestExit()
+			} else {
+				accepted = coordinator.requestRestart()
+			}
+
+			if !accepted {
 				writeStorageError(
 					w,
 					http.StatusConflict,
@@ -101,18 +129,30 @@ func registerRestartRoutes(
 			selection.closed = true
 			selection.clearLocked()
 
+			lifecycleStatus := "restarting"
+
+			if exit {
+				lifecycleStatus = "exiting"
+			}
+
 			writeStorageJSON(
 				w,
 				http.StatusAccepted,
 				map[string]string{
-					"status": "restarting",
+					"status": lifecycleStatus,
 				},
 			)
 		},
 	)
 
+	route := "POST /api/application/restart"
+
+	if exit {
+		route = "POST /api/application/exit"
+	}
+
 	mux.Handle(
-		"POST /api/application/restart",
+		route,
 		requirePassiveSession(manager, handler),
 	)
 }
