@@ -6,6 +6,30 @@ in this file.
 This project intends to follow Semantic Versioning and
 the Keep a Changelog format.
 
+## [0.8.0] - 2026-12-01
+
+### Changed
+
+- Reduced application header spacing.
+- Collapsed investigation details by default.
+- Simplified event creation around the Input Window.
+- Hid standalone Input navigation.
+- Collapsed the Analyst event editor.
+- Preserved unsaved event draft visibility.
+- Collapsed advanced timeline filters.
+- Removed Presenter event counter.
+- Added responsive two-column Presenter layout.
+- Added Presenter field labels.
+
+### Security and validation
+
+- Completed dependency security checks.
+- Completed Windows race detector testing.
+- Passed all 352 frontend tests.
+- Passed all 12 backend package tests.
+- Completed dynamic network testing.
+- Documented security validation and known limitations.
+
 ## [Unreleased]
 
 ### Planned

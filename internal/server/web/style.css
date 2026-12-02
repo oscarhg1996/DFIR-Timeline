@@ -1448,3 +1448,233 @@ body.quick-input-window {
     font-size: 0.85rem;
     width: 100%;
 }
+
+
+/* v0.8 - Compact investigation workspace */
+
+.app-header {
+    justify-content: space-between;
+    column-gap: 1rem;
+}
+
+.app-header > div:first-child {
+    flex: 1 1 auto;
+}
+
+.app-header > #settings-open,
+.app-header > #session-status,
+.app-header > #application-exit {
+    flex: 0 0 auto;
+}
+
+#investigation-details-collapse > summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 0.5rem 0;
+}
+
+#incident-workspace-content:has(
+    #investigation-details-collapse:not([open])
+) :is(
+    #incident-detail-case,
+    #incident-detail-severity,
+    #incident-detail-status,
+    #incident-detail-disposition,
+    #incident-detail-investigator,
+    #incident-detail-revision,
+    #incident-detail-id,
+    #incident-detail-description
+) {
+    display: none;
+}
+
+.incident-detail-panel:has(
+    #investigation-details-collapse:not([open])
+) :is(div, dl):has(
+    > :is(
+        #incident-detail-case,
+        #incident-detail-severity,
+        #incident-detail-status,
+        #incident-detail-disposition,
+        #incident-detail-investigator,
+        #incident-detail-revision,
+        #incident-detail-id,
+        #incident-detail-description
+    )
+):not(:has(
+    #incident-detail-created,
+    #incident-detail-updated
+)) {
+    display: none;
+}
+
+.incident-detail-panel:has(
+    #investigation-details-collapse:not([open])
+) #incident-edit-open {
+    display: none;
+}
+
+#incident-workspace-content:has(
+    #investigation-details-collapse:not([open])
+) #incident-workspace-summary {
+    display: none;
+}
+
+
+/* v0.8 - Presenter visual cleanup */
+
+#timeline-present-count {
+    display: none;
+}
+
+
+/* v0.8 - Collapsible advanced filters */
+
+.timeline-filter-controls {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.75rem;
+    gap: 0.5rem;
+}
+
+.advanced-filters {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.advanced-filters summary {
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--muted);
+    padding: 0.35rem 0;
+}
+
+.advanced-filter-content {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.75rem;
+    padding-top: 0.75rem;
+}
+
+@media (max-width: 760px) {
+    .advanced-filter-content {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* v0.8 - Responsive Presenter content layout */
+
+.timeline-presentation .presentation-event {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+    justify-content: stretch;
+    gap: clamp(0.4rem, 1.2vh, 1rem)
+         clamp(1rem, 3vw, 3rem);
+    padding: clamp(0.5rem, 1.5vw, 1.5rem);
+    overflow-y: auto;
+    scrollbar-width: auto;
+}
+
+.timeline-presentation .presentation-event > * {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#timeline-present-time,
+#timeline-present-title,
+#timeline-present-count {
+    grid-column: 1 / -1;
+    text-align: center;
+}
+
+#timeline-present-count {
+    display: none;
+}
+
+#timeline-present-description {
+    grid-column: 1;
+    grid-row: 3;
+    text-align: left;
+    font-size: clamp(0.95rem, 1.3vw, 1.4rem);
+}
+
+#timeline-present-source {
+    grid-column: 1;
+    grid-row: 4;
+    text-align: left;
+}
+
+#timeline-present-tags {
+    grid-column: 2;
+    grid-row: 3;
+}
+
+#timeline-present-evidence {
+    grid-column: 2;
+    grid-row: 4 / span 2;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+}
+
+.timeline-presentation:fullscreen .presentation-event {
+    justify-content: stretch;
+    align-content: start;
+    min-height: 0;
+    gap: clamp(0.5rem, 1.5vh, 1.25rem)
+         clamp(1rem, 4vw, 4rem);
+}
+
+.timeline-presentation #timeline-present-title {
+    font-size: clamp(1.25rem, 2.5vw, 2.75rem);
+}
+
+.timeline-presentation #timeline-present-time {
+    font-size: clamp(0.9rem, 1.5vw, 1.5rem);
+}
+
+@media (max-width: 700px) {
+    .timeline-presentation .presentation-event {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .timeline-presentation .presentation-event > * {
+        grid-column: 1;
+        grid-row: auto;
+    }
+}
+
+/* v0.8 - Presenter field labels */
+
+#timeline-present-description:not(:empty)::before,
+#timeline-present-source:not(:empty)::before,
+#timeline-present-tags:not(:empty)::before {
+    display: block;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 500;
+    line-height: 1.3;
+    margin-bottom: 0.35rem;
+}
+
+#timeline-present-description:not(:empty)::before {
+    content: "Description";
+}
+
+#timeline-present-source:not(:empty)::before {
+    content: "Evidence source";
+}
+
+#timeline-present-tags:not(:empty)::before {
+    content: "Tags";
+}
+
+
+/* v0.8 - Additional space in windowed Presenter */
+
+.timeline-presentation:not([hidden]):not(:fullscreen) {
+    height: clamp(580px, 85vh, 1000px);
+}
