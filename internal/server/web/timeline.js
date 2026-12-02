@@ -2585,8 +2585,8 @@ presentation.previous.disabled =
                 void leaveFullscreen();
             }
 
-            ui.form.hidden = presenter;
-            ui.mode.hidden = presenter;
+            ui.form.hidden = presenter || (!selected && !dirty && !blocked && view !== "input");
+            ui.mode.hidden = ui.form.hidden;
             ui.list.hidden = !analyst;
             recordedHeading.hidden = !analyst;
             audit.panel.hidden = !analyst;
@@ -2998,6 +2998,12 @@ presentation.previous.disabled =
         }
 
         function controls() {
+            ui.form.hidden = view === "presenter" ||
+                (!selected && !dirty && !blocked && view !== "input");
+            ui.mode.hidden = ui.form.hidden;
+
+            views.input.hidden = true;
+
             const available = identifier !== null &&
                 baseline !== null && !pending && !blocked &&
                 !timezonePending;
@@ -3878,6 +3884,63 @@ presentation.previous.disabled =
         ui.form.addEventListener("submit", submit);
         ui.cancel.addEventListener("click", cancel);
         ui.refresh.addEventListener("click", refresh);
+
+        // Compact advanced filters.
+        const filterPanel = filters.section;
+
+        if (filterPanel && typeof filterPanel.closest === "function") {
+            const advanced = document.createElement("details");
+            advanced.classList.add("advanced-filters");
+
+            const heading = document.createElement("summary");
+            heading.textContent = "Advanced Filters";
+
+            const content = document.createElement("div");
+            content.classList.add("advanced-filter-content");
+
+            for (const id of [
+                "timeline-visibility-filter",
+                "timeline-tag-filter",
+                "timeline-attack-filter",
+                "timeline-filter-clear"
+            ]) {
+                const field = document.getElementById(id);
+
+                if (field) {
+                    content.append(
+                        field.closest(".form-field") || field
+                    );
+                }
+            }
+
+            advanced.append(heading, content);
+            filterPanel.insertBefore(advanced, filters.count);
+
+            function updateFilterIndicator() {
+                const active =
+                    filters.visibility.value !== "all" ||
+                    Boolean(tagFilter?.value.trim()) ||
+                    Boolean(attackFilter?.value.trim());
+
+                heading.textContent = active
+                    ? "Advanced Filters (Active)"
+                    : "Advanced Filters";
+            }
+
+            filterPanel.addEventListener(
+                "input", updateFilterIndicator
+            );
+
+            filterPanel.addEventListener(
+                "change", updateFilterIndicator
+            );
+
+            filters.clear.addEventListener(
+                "click", updateFilterIndicator
+            );
+
+            updateFilterIndicator();
+        }
 
         reset();
 

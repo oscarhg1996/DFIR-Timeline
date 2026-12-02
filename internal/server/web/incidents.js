@@ -1061,6 +1061,10 @@
         let generation = 0;
         let active = false;
 
+        const detailsCollapse = document.getElementById(
+            "investigation-details-collapse"
+        );
+
         const timeline = typeof requestTimeline === "function" &&
             typeof window.createTimeline === "function"
             ? window.createTimeline(
@@ -1109,6 +1113,11 @@
         function reset() {
             generation++;
             active = false;
+
+            if (detailsCollapse) {
+                detailsCollapse.open = false;
+            }
+
             editor.reset();
             timeline?.reset();
 
