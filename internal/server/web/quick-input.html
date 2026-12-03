@@ -7,12 +7,13 @@
     <meta http-equiv="Content-Security-Policy"
           content="default-src 'none';
                    script-src 'self';
-                   style-src 'self';
+                   style-src 'self'; img-src 'self';
                    connect-src 'none';
                    object-src 'none';
                    base-uri 'none';
                    form-action 'none'">
     <title>DFIR Timeline - Quick Input</title>
+    <link rel="icon" type="image/png" href="/assets/icon.png">
     <link rel="stylesheet" href="/assets/style.css">
     <script src="/assets/quick-input.js" defer></script>
 </head>
@@ -20,7 +21,12 @@
 <body class="quick-input-window">
     <main class="quick-input-panel">
 
-        <h2>Quick Event Input</h2>
+        <h2 class="brand-heading">
+            <img class="brand-icon"
+                 src="/assets/icon.png"
+                 alt="" width="32" height="32">
+            Quick Event Input
+        </h2>
 
         <p id="quick-case" class="muted">
             Connecting to investigation...
@@ -47,29 +53,14 @@
             <div class="form-field">
                 <label for="quick-zone">Source timezone</label>
 
-                <input id="quick-zone" list="quick-zones"
+                <input id="quick-zone"
                        value="UTC" maxlength="128"
                        required disabled>
 
-                <datalist id="quick-zones">
-                    <option value="UTC">
-                    <option value="ET">
-                    <option value="EST">
-                    <option value="EDT">
-                    <option value="CT">
-                    <option value="CST">
-                    <option value="CDT">
-                    <option value="MT">
-                    <option value="MST">
-                    <option value="MDT">
-                    <option value="PT">
-                    <option value="PST">
-                    <option value="PDT">
-                    <option value="Europe/London">
-                    <option value="Europe/Paris">
-                    <option value="Asia/Kolkata">
-                    <option value="Asia/Tokyo">
-                </datalist>
+                <div id="quick-zone-suggestions"
+     class="quick-tag-suggestions"
+     role="group"
+     aria-label="Matching timezones"></div>
             </div>
 
             <div class="form-field">
@@ -104,8 +95,11 @@
                 <input id="quick-tag-input"
                        type="text" autocomplete="off"
                        maxlength="128"
-                       list="quick-tag-suggestions" disabled>
-                <datalist id="quick-tag-suggestions"></datalist>
+                       disabled>
+                <div id="quick-tag-suggestions"
+     class="quick-tag-suggestions"
+     role="group"
+     aria-label="Matching existing tags"></div>
             </div>
             <button id="quick-tag-add"
                     type="button"

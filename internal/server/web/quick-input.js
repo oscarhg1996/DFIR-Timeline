@@ -323,6 +323,10 @@
             if (!available) return;
 
             input.disabled = !enabled || busy;
+            for (const button of
+                suggestions.querySelectorAll("button")) {
+                button.disabled = !enabled || busy;
+            }
             add.disabled = !enabled || busy ||
                 values.length >= 20;
 
@@ -343,8 +347,26 @@
                 value.toLowerCase().includes(query) &&
                 !values.some(tag => sameTag(tag, value))
             ).slice(0, 30)) {
-                const option = document.createElement("option");
-                option.value = value;
+                const option = document.createElement("button");
+
+                option.type = "button";
+                option.classList.add(
+                    "secondary-button",
+                    "quick-tag-suggestion"
+                );
+
+                option.textContent = value;
+                option.disabled = !enabled || busy;
+
+                option.addEventListener("click", () => {
+                    if (!enabled || busy) return;
+
+                    input.value = value;
+                    onDirty();
+                    renderSuggestions();
+                    input.focus();
+                });
+
                 suggestions.append(option);
             }
 
@@ -861,13 +883,26 @@
         ui.description, ui.source, ui.hidden
     ];
 
-    const fragment = location.hash.slice(1);
+    const pinnedCapability =
+        document.currentScript?.dataset?.quickCapability;
 
-    history.replaceState(null, "", location.pathname);
+    const pinned =
+        typeof pinnedCapability === "string" &&
+        window.matchMedia?.("(display-mode: picture-in-picture)").matches === true;
+
+    const fragment = pinned
+        ? pinnedCapability
+        : location.hash.slice(1);
+
+    if (pinned) {
+        delete document.currentScript.dataset.quickCapability;
+    } else {
+        history.replaceState(null, "", location.pathname);
+    }
 
     if (!/^[a-f0-9]{32}$/.test(fragment) ||
         typeof BroadcastChannel !== "function" ||
-        window.opener !== null) {
+        (!pinned && window.opener !== null)) {
 
         ui.status.textContent =
             "Open Quick Input from the Analyst window.";
@@ -1085,6 +1120,75 @@
             { capture: true, passive: true }
         );
     }
+    const zoneBank = ["UTC","ET","EST","EDT","CT","CST","CDT","MT","MST","MDT","PT","PST","PDT","Europe/London","Europe/Paris","Asia/Kolkata","Asia/Tokyo"];
+
+    const zoneSuggestions =
+        document.getElementById("quick-zone-suggestions");
+
+    function renderZoneSuggestions(showAll = false) {
+        if (!zoneSuggestions) return;
+
+        zoneSuggestions.replaceChildren();
+
+        if (!connected || pending || terminated) return;
+
+        const query = showAll
+            ? ""
+            : ui.zone.value.trim().toLowerCase();
+
+        const matches = zoneBank.filter(zone =>
+            zone.toLowerCase().includes(query)
+        );
+
+        for (const zone of matches) {
+            const button = document.createElement("button");
+
+            button.type = "button";
+
+            button.classList.add(
+                "secondary-button",
+                "quick-tag-suggestion"
+            );
+
+            button.textContent = zone;
+
+            button.addEventListener("click", () => {
+                if (!connected || pending || terminated) return;
+
+                ui.zone.value = zone;
+                dirty = true;
+
+                zoneSuggestions.replaceChildren();
+            });
+
+            zoneSuggestions.append(button);
+        }
+    }
+
+    if (zoneSuggestions) {
+        ui.zone.addEventListener("focus", () => {
+            renderZoneSuggestions(true);
+        });
+
+        ui.zone.addEventListener("input", () => {
+            renderZoneSuggestions();
+        });
+
+        document.addEventListener?.("pointerdown", event => {
+            if (event.target !== ui.zone &&
+                !zoneSuggestions.contains(event.target)) {
+                zoneSuggestions.replaceChildren();
+            }
+        });
+
+        ui.zone.addEventListener("keydown", event => {
+            if (event.key === "Escape" ||
+                event.key === "Tab") {
+                zoneSuggestions.replaceChildren();
+            }
+        });
+    }
+
     let lastContact = Date.now();
     let timer = null;
 
@@ -1112,6 +1216,9 @@
         attackDraft.setEnabled(!disabled && !uncertain);
 
         ui.submit.disabled = disabled || uncertain;
+        if (disabled && zoneSuggestions) {
+            zoneSuggestions.replaceChildren();
+        }
     }
 
     function clearInput(all = false) {

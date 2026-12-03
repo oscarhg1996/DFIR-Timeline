@@ -1,10 +1,12 @@
 # DFIR-Timeline
 
+![DFIR Timeline logo](assets/branding/logo.png)
+
 An offline-first digital forensics and incident response timeline application designed to support real-time investigation documentation, chronological event reconstruction, and executive-level incident presentations.
 
 ## Project Status
 
-**Current milestone: v0.5.0-dev - Evidence Management**
+**Current milestone: v0.9.0 - Pinned Input Window**
 
 The application foundation, investigation management,
 timeline persistence, interactive timeline views and evidence management

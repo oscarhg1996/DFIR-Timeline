@@ -492,7 +492,7 @@
                     credentials: "omit",
                     cache: "no-store",
                     redirect: "error",
-                    referrerPolicy: "no-referrer",
+                    referrerPolicy: "same-origin",
                     signal: AbortSignal.timeout(10000),
                     headers: {
                         "Content-Type": "application/json"
@@ -662,7 +662,7 @@
             credentials: "omit",
             cache: "no-store",
             redirect: "error",
-            referrerPolicy: "no-referrer",
+            referrerPolicy: "same-origin",
             signal: AbortSignal.timeout(
                 method === "POST" &&
                 /^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/export\/pdf$/.test(path)
@@ -921,7 +921,7 @@
                     credentials: "omit",
                     cache: "no-store",
                     redirect: "error",
-                    referrerPolicy: "no-referrer",
+                    referrerPolicy: "same-origin",
                     signal: AbortSignal.timeout(10000),
                     headers: {
                         "Authorization": "Bearer " + activeToken
@@ -1119,7 +1119,7 @@
                 credentials: "omit",
                 cache: "no-store",
                 redirect: "error",
-                referrerPolicy: "no-referrer",
+                referrerPolicy: "same-origin",
                 signal: AbortSignal.timeout(10000),
                 headers: {
                     "Authorization": "Bearer " + sessionToken
@@ -1223,7 +1223,7 @@
                     credentials: "omit",
                     cache: "no-store",
                     redirect: "error",
-                    referrerPolicy: "no-referrer",
+                    referrerPolicy: "same-origin",
                     signal: AbortSignal.timeout(10000),
                     headers: {
                         "Content-Type": "application/json"

@@ -1167,6 +1167,7 @@
                 });
             } finally {
                 connection.channel.close();
+                connection.pinnedWindow?.close();
             }
         }
 
@@ -1188,6 +1189,8 @@
                 Array.from(event.evidence_source).length <= 250 &&
                 typeof event.hidden_from_presentation === "boolean";
         }
+
+        let pinnedInputUnavailable = false;
 
         function openQuickInput() {
             if (view !== "analyst" ||
@@ -1534,11 +1537,121 @@
             }, 3000);
 
             try {
-                window.open(
-                    "/quick-input#" + capability,
-                    "_blank",
-                    "popup,width=420,height=650,noopener,noreferrer"
-                );
+                if (!pinnedInputUnavailable && typeof window.documentPictureInPicture?.requestWindow
+                    === "function") {
+
+                    window.documentPictureInPicture.requestWindow({
+                        width: 420,
+                        height: 650
+                    }).then(async pip => {
+                        if (quickConnection !== connection) {
+                            pip.close();
+                            return;
+                        }
+
+                        connection.pinnedWindow = pip;
+
+                        const doc = pip.document;
+                        doc.title = "DFIR Timeline - Input Window";
+
+                        doc.body.style.margin = "0";
+                        doc.body.style.height = "100vh";
+
+                        pip.addEventListener("pagehide", () => {
+                            connection.pinnedWindow = null;
+
+                            if (quickConnection === connection) {
+                                closeQuickInput();
+                                controls();
+                            }
+                        }, { once: true });
+
+                        const response = await fetch("/quick-input", {
+                            cache: "no-store",
+                            credentials: "omit",
+                            redirect: "error"
+                        });
+
+                        if (!response.ok) {
+                            throw new Error("Input Window unavailable");
+                        }
+
+                        const html = new DOMParser().parseFromString(
+                            await response.text(), "text/html"
+                        );
+
+                        if (quickConnection !== connection) {
+                            pip.close();
+                            return;
+                        }
+
+                        // Restrict the pinned Input Window to local assets.
+                        const policy = doc.createElement("meta");
+
+                        policy.httpEquiv = "Content-Security-Policy";
+                        policy.content =
+                            "default-src 'none'; " +
+                            "script-src " + location.origin + "; " +
+                            "style-src " + location.origin + "; " +
+                            "img-src " + location.origin + "/assets/icon.png; " +
+                            "connect-src 'none'; " +
+                            "object-src 'none'; " +
+                            "base-uri 'none'; " +
+                            "form-action 'none'";
+
+                        doc.head.prepend(policy);
+
+                        const stylesheet = doc.createElement("link");
+                        stylesheet.rel = "stylesheet";
+                        stylesheet.href =
+                            location.origin + "/assets/style.css";
+
+                        doc.head.append(stylesheet);
+                        doc.body.className = "quick-input-window";
+
+                        const panel = html.querySelector("main");
+
+                        if (!panel) {
+                            throw new Error("Input form unavailable");
+                        }
+
+                        doc.body.replaceChildren(
+                            doc.importNode(panel, true)
+                        );
+
+                        const script = doc.createElement("script");
+                        script.src =
+                            location.origin + "/assets/quick-input.js";
+
+                        script.dataset.quickCapability = capability;
+
+                        script.addEventListener("error", () => {
+                            if (quickConnection === connection) {
+                                closeQuickInput();
+                                controls();
+                                pinnedInputUnavailable = true;
+                                message("Pinned mode unavailable. Click Input Window again to open a normal window.");
+                            }
+                        }, { once: true });
+
+                        doc.head.append(script);
+
+                    }).catch(() => {
+                        if (quickConnection === connection) {
+                            closeQuickInput();
+                            controls();
+                            pinnedInputUnavailable = true;
+                                message("Pinned mode unavailable. Click Input Window again to open a normal window.");
+                        }
+                    });
+
+                } else {
+                    window.open(
+                        "/quick-input#" + capability,
+                        "_blank",
+                        "popup,width=420,height=650,noopener,noreferrer"
+                    );
+                }
 
                 message("Connecting Quick Input...");
                 controls();

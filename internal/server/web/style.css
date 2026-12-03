@@ -1678,3 +1678,47 @@ body.quick-input-window {
 .timeline-presentation:not([hidden]):not(:fullscreen) {
     height: clamp(580px, 85vh, 1000px);
 }
+
+
+/* Input Window inline tag autocomplete */
+
+.quick-tag-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 150px;
+    overflow-y: auto;
+}
+
+.quick-tag-suggestions:empty {
+    display: none;
+}
+
+.quick-tag-suggestion {
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    overflow-wrap: anywhere;
+}
+
+.quick-tag-suggestion:hover {
+    border-color: #60a5fa;
+}
+
+
+/* DFIR Timeline application branding */
+.brand-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.brand-icon {
+    object-fit: contain;
+    flex-shrink: 0;
+    border-radius: 6px;
+}
+
+.quick-input-panel .brand-heading {
+    gap: 8px;
+}

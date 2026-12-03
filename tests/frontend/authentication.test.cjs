@@ -461,7 +461,7 @@ async function runFrontend(options = {}) {
                 assert.equal(requestOptions.credentials, "omit");
                 assert.equal(requestOptions.cache, "no-store");
                 assert.equal(requestOptions.redirect, "error");
-                assert.equal(requestOptions.referrerPolicy, "no-referrer");
+                assert.equal(requestOptions.referrerPolicy, "same-origin");
                 assert.ok(requestOptions.headers.Authorization);
 
                 return createResponse(200, {
@@ -993,7 +993,7 @@ async () => {
 
         assert.equal(
             request.options.referrerPolicy,
-            "no-referrer"
+            "same-origin"
         );
 
         assert.equal(
@@ -1619,7 +1619,7 @@ async () => {
     assert.equal(request.options.credentials, "omit");
     assert.equal(request.options.cache, "no-store");
     assert.equal(request.options.redirect, "error");
-    assert.equal(request.options.referrerPolicy, "no-referrer");
+    assert.equal(request.options.referrerPolicy, "same-origin");
 
     assert.equal(
         request.options.headers.Authorization,
@@ -2637,7 +2637,7 @@ async () => {
     assert.equal(request.options.redirect, "error");
     assert.equal(
         request.options.referrerPolicy,
-        "no-referrer"
+        "same-origin"
     );
 
     assert.equal(
@@ -3137,7 +3137,7 @@ async () => {
 
     assert.equal(
         request.options.referrerPolicy,
-        "no-referrer"
+        "same-origin"
     );
 
     assert.equal(
@@ -3269,7 +3269,7 @@ async () => {
 
     assert.equal(
         request.options.referrerPolicy,
-        "no-referrer"
+        "same-origin"
     );
 
     assert.equal(
@@ -3736,7 +3736,7 @@ test("Catalog loads after authentication", async () => {
     assert.equal(request.options.credentials, "omit");
     assert.equal(request.options.cache, "no-store");
     assert.equal(request.options.redirect, "error");
-    assert.equal(request.options.referrerPolicy, "no-referrer");
+    assert.equal(request.options.referrerPolicy, "same-origin");
 });
 
 test("Catalog displays exact revision strings", async () => {
@@ -4134,7 +4134,7 @@ test("Creation submits authenticated metadata", async () => {
     assert.equal(options.credentials, "omit");
     assert.equal(options.cache, "no-store");
     assert.equal(options.redirect, "error");
-    assert.equal(options.referrerPolicy, "no-referrer");
+    assert.equal(options.referrerPolicy, "same-origin");
 
     assert.deepEqual(JSON.parse(options.body), {
         title: "Synthetic Investigation",
@@ -4655,7 +4655,7 @@ async () => {
     assert.equal(options.credentials, "omit");
     assert.equal(options.cache, "no-store");
     assert.equal(options.redirect, "error");
-    assert.equal(options.referrerPolicy, "no-referrer");
+    assert.equal(options.referrerPolicy, "same-origin");
 
     assert.equal(ui["incident-catalog"].hidden, true);
     assert.equal(ui["incident-workspace"].hidden, false);
