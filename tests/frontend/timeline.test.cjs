@@ -122,7 +122,7 @@ function response(status, data) {
     };
 }
 
-function harness() {
+function harness(options = {}) {
     const elements = new Map();
     const requests = [];
     const queued = [];
@@ -189,7 +189,15 @@ function harness() {
         }
     };
 
+    if (options.pictureInPicture) {
+        window.documentPictureInPicture =
+            options.pictureInPicture;
+    }
+
     vm.runInNewContext(source, {
+        fetch: options.fetch,
+        DOMParser: options.DOMParser,
+        location: { origin: "http://127.0.0.1:12345" },
         document,
         window,
         BroadcastChannel: MockBroadcastChannel,
@@ -1690,4 +1698,146 @@ async () => {
         request.payload.attack_technique_ids.length,
         0
     );
+});
+
+
+test("Rejected pinned window falls back on next click", async () => {
+    let attempts = 0;
+
+    const h = harness({
+        pictureInPicture: {
+            async requestWindow() {
+                attempts++;
+                throw new Error("Pinned window unavailable");
+            }
+        }
+    });
+
+    await open(h);
+
+    await h.ui("open-quick").fire("click");
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(attempts, 1);
+    assert.equal(h.channels[0].closed, true);
+    assert.equal(h.openedWindows.length, 0);
+
+    await h.ui("open-quick").fire("click");
+
+    assert.equal(attempts, 1);
+    assert.equal(h.openedWindows.length, 1);
+
+    const popup = h.openedWindows[0];
+
+    assert.match(
+        popup.url,
+        /^\/quick-input#[a-f0-9]{32}$/
+    );
+    assert.match(popup.features, /noopener/);
+    assert.match(popup.features, /noreferrer/);
+});
+
+test("Pinned window closes when Quick Input is closed", async () => {
+    let closed = false;
+
+    const head = new Element("head");
+    head.prepend = function(node) {
+        this.children.unshift(node);
+    };
+
+    const body = new Element("body");
+    body.style = {};
+
+    const pip = {
+        document: {
+            head,
+            body,
+            createElement(tag) {
+                const node = new Element(tag);
+                node.dataset = {};
+                return node;
+            },
+            importNode(node) {
+                return node;
+            }
+        },
+
+        addEventListener() {},
+
+        close() {
+            closed = true;
+        }
+    };
+
+    const h = harness({
+        pictureInPicture: {
+            async requestWindow() {
+                return pip;
+            }
+        },
+
+        async fetch(url, options) {
+            assert.equal(url, "/quick-input");
+            assert.equal(options.credentials, "omit");
+            assert.equal(options.cache, "no-store");
+            assert.equal(options.redirect, "error");
+
+            return {
+                ok: true,
+                async text() {
+                    return "<main></main>";
+                }
+            };
+        },
+
+        DOMParser: class {
+            parseFromString() {
+                return {
+                    querySelector() {
+                        return new Element("main");
+                    }
+                };
+            }
+        }
+    });
+
+    await open(h);
+
+    await h.ui("open-quick").fire("click");
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(h.openedWindows.length, 0);
+    assert.equal(closed, false);
+
+    const policy = head.children.find(
+        node => node.tagName === "meta"
+    );
+
+    assert.ok(policy);
+    assert.match(policy.content, /connect-src 'none'/);
+    assert.match(policy.content, /form-action 'none'/);
+    assert.match(
+        policy.content,
+        /script-src http:\/\/127\.0\.0\.1:12345/
+    );
+
+    const script = head.children.find(
+        node => node.tagName === "script"
+    );
+
+    assert.ok(script);
+    assert.equal(
+        script.src,
+        "http://127.0.0.1:12345/assets/quick-input.js"
+    );
+    assert.match(
+        script.dataset.quickCapability,
+        /^[a-f0-9]{32}$/
+    );
+
+    await h.channels[0].receive({ type: "hello" });
+    await h.ui("close-quick").fire("click");
+
+    assert.equal(closed, true);
+    assert.equal(h.channels[0].closed, true);
 });

@@ -124,6 +124,10 @@ function harness(options = {}) {
     const window = {
         opener: options.opener ?? null,
 
+        matchMedia() {
+            return { matches: options.pinned === true };
+        },
+
         close() {
             closed = true;
         },
@@ -136,6 +140,12 @@ function harness(options = {}) {
     vm.runInNewContext(source, {
         document: {
             getElementById: element,
+
+            currentScript: {
+                dataset: options.capability === undefined
+                    ? {}
+                    : { quickCapability: options.capability }
+            },
 
             createElement(tag) {
                 const node = element(
@@ -795,4 +805,121 @@ async () => {
         submission.session_token,
         undefined
     );
+});
+
+test("Pinned Input requires a valid channel capability", () => {
+    const h = harness({
+        pinned: true,
+        capability: "invalid",
+        opener: {},
+        hash: ""
+    });
+
+    assert.equal(h.channels.length, 0);
+    assert.equal(h.ui("submit").disabled, true);
+});
+
+test("Pinned Input remains disabled until connected", () => {
+    const h = harness({
+        pinned: true,
+        capability: "b".repeat(32),
+        opener: {},
+        hash: ""
+    });
+
+    assert.equal(h.channels.length, 1);
+    assert.equal(
+        h.channels[0].name,
+        "dfir-quick-" + "b".repeat(32)
+    );
+    assert.equal(h.ui("submit").disabled, true);
+
+    connect(h);
+
+    assert.equal(h.ui("submit").disabled, false);
+});
+
+test("Ordinary popup cannot bypass opener protection", () => {
+    const h = harness({
+        pinned: false,
+        capability: "b".repeat(32),
+        opener: {}
+    });
+
+    assert.equal(h.channels.length, 0);
+    assert.equal(h.ui("submit").disabled, true);
+});
+
+test("Pinned Input clears sensitive data on session closure", async () => {
+    const h = harness({
+        pinned: true,
+        capability: "b".repeat(32),
+        opener: {},
+        hash: ""
+    });
+
+    const channel = connect(h);
+
+    await enter(h);
+
+    channel.receive({ type: "close" });
+
+    assert.equal(h.ui("title").value, "");
+    assert.equal(h.ui("description").value, "");
+    assert.equal(h.ui("case").textContent, "");
+    assert.equal(h.ui("submit").disabled, true);
+    assert.equal(channel.closed, true);
+    assert.equal(h.closed(), true);
+});
+
+test("Timezone suggestions remain unavailable before connection", async () => {
+    const h = harness();
+
+    await h.ui("zone").fire("focus");
+
+    assert.equal(
+        h.ui("zone-suggestions").children.length, 0
+    );
+});
+
+test("Timezone bank supports searching and selection", async () => {
+    const h = harness();
+
+    connect(h);
+
+    await h.ui("zone").fire("focus");
+
+    assert.equal(
+        h.ui("zone-suggestions").children.length, 17
+    );
+
+    h.ui("zone").value = "London";
+
+    await h.ui("zone").fire("input");
+
+    const results = h.ui("zone-suggestions").children;
+
+    assert.equal(results.length, 1);
+    assert.equal(results[0].textContent, "Europe/London");
+
+    await results[0].fire("click");
+
+    assert.equal(h.ui("zone").value, "Europe/London");
+    assert.equal(
+        h.ui("zone-suggestions").children.length, 0
+    );
+});
+
+test("Timezone suggestions clear on session closure", async () => {
+    const h = harness();
+    const channel = connect(h);
+
+    await h.ui("zone").fire("focus");
+
+    channel.receive({ type: "close" });
+
+    assert.equal(
+        h.ui("zone-suggestions").children.length, 0
+    );
+    assert.equal(h.ui("zone").value, "");
 });

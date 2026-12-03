@@ -17,7 +17,7 @@ import (
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
 )
 
-const version = "0.8.0"
+const version = "0.9.0"
 
 func applicationBanner() string {
 	return fmt.Sprintf("DFIR-Timeline v%s", version)

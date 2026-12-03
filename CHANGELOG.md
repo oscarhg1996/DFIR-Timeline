@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.9.0 - 2026-12-02
+
+### Added
+- Always-on-top Input Window using Document Picture-in-Picture.
+- Standard popup fallback when pinned mode is unavailable.
+- Inline searchable tag and timezone suggestions.
+- Nine additional frontend regression tests.
+- Official neon-green hourglass and heartbeat branding.
+- Embedded Windows executable icon.
+- Local browser favicon and application header branding.
+- Branding for the pinned Input Window.
+- Windows and macOS icon assets for distribution.
+
+### Improved
+- Firefox authentication compatibility.
+- Cross-browser pinned-window initialization.
+- Input Window lifecycle and session cleanup.
+
+### Security
+- Retained strict Host and Origin validation.
+- Retained Bearer authentication and single-use launch credentials.
+- Restricted pinned-document Content Security Policy.
+- Preserved the 60-minute inactivity timeout.
+- No additional application dependencies.
+
+### Validation
+- 361 frontend automated tests passed.
+- All 12 backend packages passed.
+- 90 manual browser acceptance checks passed.
+- Seven session expiration and PIN recovery checks passed.
+- Go vet, govulncheck, go mod verify and Git validation passed.
+
+
 All notable changes to DFIR-Timeline will be documented
 in this file.
 
