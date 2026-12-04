@@ -200,6 +200,9 @@ function harness(options = {}) {
         location: { origin: "http://127.0.0.1:12345" },
         document,
         window,
+        File,
+        FormData,
+        ArrayBuffer,
         BroadcastChannel: MockBroadcastChannel,
         setInterval: () => 1,
         clearInterval: () => {}
@@ -1841,3 +1844,116 @@ test("Pinned window closes when Quick Input is closed", async () => {
     assert.equal(closed, true);
     assert.equal(h.channels[0].closed, true);
 });
+
+
+function bufferedEvidence(overrides = {}) {
+    return {
+        name: "Evidence.txt",
+        mediaType: "text/plain",
+        lastModified: 0,
+        bytes: new Uint8Array([0, 1, 127, 128, 255]).buffer,
+        ...overrides
+    };
+}
+
+test("Buffered evidence preserves exact attachment bytes", async () => {
+    const h = harness();
+
+    await open(h);
+    const channel = await connectQuickInput(h);
+
+    h.queue(201, snapshot([eventRecord()], 1, HASH_B));
+
+    await channel.receive({
+        type: "add",
+        sequence: 1,
+        event: quickEvent(),
+        fileSnapshots: [bufferedEvidence()]
+    });
+
+    assert.equal(h.requests.length, 2);
+
+    const request = h.requests[1];
+
+    assert.equal(request.method, "POST");
+    assert.ok(request.payload instanceof FormData);
+
+    const file = request.payload.get("files");
+
+    assert.equal(file.name, "Evidence.txt");
+    assert.equal(file.type, "text/plain");
+
+    assert.deepEqual(
+        Array.from(new Uint8Array(await file.arrayBuffer())),
+        [0, 1, 127, 128, 255]
+    );
+
+    assert.equal(
+        channel.messages.at(-1).type,
+        "saved"
+    );
+});
+
+const invalidEvidenceTransports = [
+    ["Null batch", { fileSnapshots: null }],
+    ["Non-array batch", { fileSnapshots: {} }],
+    ["Null attachment", { fileSnapshots: [null] }],
+    ["Missing filename", {
+        fileSnapshots: [bufferedEvidence({ name: "" })]
+    }],
+    ["Invalid byte type", {
+        fileSnapshots: [bufferedEvidence({ bytes: "invalid" })]
+    }],
+    ["Invalid timestamp", {
+        fileSnapshots: [bufferedEvidence({ lastModified: "invalid" })]
+    }],
+    ["Oversized filename", {
+        fileSnapshots: [bufferedEvidence({ name: "a".repeat(1025) })]
+    }],
+    ["Oversized media type", {
+        fileSnapshots: [bufferedEvidence({ mediaType: "a".repeat(256) })]
+    }],
+    ["Excessive attachment count", {
+        fileSnapshots: Array.from(
+            { length: 21 }, () => bufferedEvidence()
+        )
+    }],
+    ["Mixed transport", {
+        files: [new File(["Synthetic"], "Evidence.txt")],
+        fileSnapshots: [bufferedEvidence()]
+    }],
+    ["Oversized attachment", {
+        fileSnapshots: [
+            bufferedEvidence({
+                bytes: new ArrayBuffer(100 * 1024 * 1024 + 1)
+            })
+        ]
+    }],
+    ["Oversized batch", {
+        fileSnapshots: Array.from(
+            { length: 3 },
+            () => bufferedEvidence({
+                bytes: new ArrayBuffer(90 * 1024 * 1024)
+            })
+        )
+    }]
+];
+
+for (const [name, transport] of invalidEvidenceTransports) {
+    test("Buffered receiver rejects: " + name, async () => {
+        const h = harness();
+
+        await open(h);
+        const channel = await connectQuickInput(h);
+
+        await channel.receive({
+            type: "add",
+            sequence: 1,
+            event: quickEvent(),
+            ...transport
+        });
+
+        assert.equal(h.requests.length, 1);
+        assert.equal(channel.messages.at(-1).type, "rejected");
+    });
+}

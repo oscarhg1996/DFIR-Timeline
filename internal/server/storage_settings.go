@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/diagnostics"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/folderpicker"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
@@ -11,6 +12,7 @@ import (
 // StorageOptions describes the configuration loaded
 // during application startup.
 type StorageOptions struct {
+	Diagnostics     *diagnostics.Logger
 	ConfigDirectory string
 	ActiveConfig    *storageconfig.Config
 }

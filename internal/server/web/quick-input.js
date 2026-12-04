@@ -1418,7 +1418,50 @@
         }
     });
 
-    ui.form.addEventListener("submit", event => {
+    function requiresBufferedEvidence() {
+        const agent = window.navigator?.userAgent || "";
+
+        return /AppleWebKit/i.test(agent) &&
+            /Safari/i.test(agent) &&
+            !/Chrome|Chromium|CriOS|Edg|OPR|FxiOS/i.test(agent);
+    }
+
+    function readEvidenceBytes(file, timeout) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+
+            const timer = setTimeout(() => {
+                reader.abort();
+                reject(new Error("Evidence read timed out"));
+            }, timeout);
+
+            reader.onload = () => {
+                clearTimeout(timer);
+
+                if (!(reader.result instanceof ArrayBuffer) ||
+                    reader.result.byteLength !== file.size) {
+                    reject(new Error("Evidence read failed"));
+                    return;
+                }
+
+                resolve(reader.result);
+            };
+
+            reader.onerror = reader.onabort = () => {
+                clearTimeout(timer);
+                reject(new Error("Evidence read failed"));
+            };
+
+            try {
+                reader.readAsArrayBuffer(file);
+            } catch {
+                clearTimeout(timer);
+                reject(new Error("Evidence read failed"));
+            }
+        });
+    }
+
+    ui.form.addEventListener("submit", async event => {
         event.preventDefault();
 
         if (!connected || pending ||
@@ -1447,15 +1490,64 @@
 
         pending = true;
         pendingSince = Date.now();
-        sequence++;
 
         controls();
 
+        const evidence = [];
+        const buffered = requiresBufferedEvidence();
+        const preparationDeadline = Date.now() + 30000;
+
+        try {
+            if (buffered && selectedFiles.length) {
+                ui.status.textContent = "Preparing evidence...";
+            }
+
+            for (const file of buffered ? selectedFiles : []) {
+                const remaining = preparationDeadline - Date.now();
+
+                if (remaining <= 0) {
+                    throw new Error("Evidence preparation timed out");
+                }
+
+                const bytes = await readEvidenceBytes(
+                    file, remaining
+                );
+
+                if (terminated || !connected ||
+                    !pending || uncertain) return;
+
+                evidence.push({
+                    name: file.name,
+                    mediaType: file.type,
+                    lastModified: file.lastModified,
+                    bytes
+                });
+            }
+        } catch {
+            if (terminated) return;
+
+            pending = false;
+            pendingSince = null;
+
+            ui.status.textContent =
+                "Evidence could not be read. " +
+                "Remove and reselect the affected file.";
+
+            controls();
+            return;
+        }
+
+        if (terminated || !connected ||
+            !pending || uncertain) return;
+
+        const nextSequence = sequence + 1;
+
         ui.status.textContent = "Saving event...";
 
-        channel.postMessage({
+        try {
+            channel.postMessage({
             type: "add",
-            sequence,
+            sequence: nextSequence,
             ...(references.length ? { references } : {}),
             ...(tags.length ? { tags } : {}),
             ...(attackDraft.read().length
@@ -1463,7 +1555,10 @@
                     attack_technique_ids: attackDraft.read()
                 }
                 : {}),
-            ...(selectedFiles.length ? {
+            ...(buffered && evidence.length ? {
+                fileSnapshots: evidence
+            } : {}),
+            ...(!buffered && selectedFiles.length ? {
                 files: selectedFiles
             } : {}),
             event: {
@@ -1475,7 +1570,20 @@
                 evidence_source: ui.source.value.trim(),
                 hidden_from_presentation: ui.hidden.checked
             }
-        });
+            });
+
+            sequence = nextSequence;
+            pendingSince = Date.now();
+        } catch {
+            pending = false;
+            pendingSince = null;
+
+            ui.status.textContent =
+                "Unable to transmit event. " +
+                "Your draft has been retained.";
+
+            controls();
+        }
     });
 
     window.addEventListener("beforeunload", event => {

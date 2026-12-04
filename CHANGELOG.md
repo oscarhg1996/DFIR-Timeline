@@ -1,5 +1,56 @@
 # Changelog
 
+## v0.10.0
+
+### Added
+
+- Privacy-focused local application diagnostics.
+- Structured diagnostic event records with restricted fields.
+- Bounded log rotation and crash-safe writer locking.
+- Authenticated diagnostic ZIP export with explicit confirmation.
+- Native macOS default investigation storage.
+- Native macOS custom storage selection and validation.
+- Native macOS evidence opening.
+- Native macOS storage security tests.
+
+### Improved
+
+- Safari Input Window evidence attachment compatibility.
+- Buffered evidence transfer validation.
+- Platform-specific filesystem validation.
+- Application terminal logging privacy.
+- Diagnostic export session lifecycle handling.
+
+### Security and Validation
+
+- 389 automated frontend tests passed.
+- All 13 backend packages passed.
+- Windows race detector passed for all 13 packages.
+- Seven native macOS storage security tests passed.
+- Ten corrected Safari acceptance checks passed.
+- Go vet and dependency verification passed.
+- No vulnerabilities reported by govulncheck.
+- Source and reachable Git history credential scans completed.
+- Ninety commits examined by the historical credential scan.
+- Three candidate binaries inspected for credentials and
+  developer-specific information.
+- All 30 targeted candidate binary checks passed after
+  classification of false positives.
+- No confirmed credential exposure identified.
+- Branding and embedded resource inventories reviewed.
+
+### Known Limitations
+
+- Safari uses the ordinary Input Window popup fallback.
+- Native Safari pinning is deferred.
+- Intel macOS runtime validation remains outstanding.
+- Unsaved drafts may be lost during unexpected disconnection.
+- Diagnostic exports do not provide exhaustive troubleshooting data.
+- Independent security assessment remains outstanding.
+
+See docs/security-validation-v0.10.md for validation scope.
+
+
 ## v0.9.0 - 2026-12-02
 
 ### Added
@@ -65,12 +116,7 @@ the Keep a Changelog format.
 
 ## [Unreleased]
 
-### Planned
-
-- Persistent custom tag bank.
-- Event categorization and tag filtering.
-- MITRE ATT&CK technique mapping.
-- Graceful application shutdown button.
+Future enhancements will be evaluated after v0.10.0.
 
 ## [0.7.0] - PDF Timeline Export
 
