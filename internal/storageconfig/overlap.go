@@ -24,8 +24,17 @@ func containsLocation(parent, candidate string) bool {
 	if sameLocation(parent, candidate) {
 		return true
 	}
+	// Conservatively reject case-insensitive overlaps
+	// on macOS, including case-sensitive volumes.
+	if runtime.GOOS == "darwin" {
+		parent = strings.ToLower(parent)
+		candidate = strings.ToLower(candidate)
+	}
 
 	relative, err := filepath.Rel(parent, candidate)
+	if err == nil && relative == "." {
+		return true
+	}
 
 	if err != nil {
 		return false

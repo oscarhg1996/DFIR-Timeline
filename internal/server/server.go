@@ -102,6 +102,13 @@ func newWorkspaceSessionServer(
 	}
 
 	if len(settings) == 1 && settings[0] != nil {
+		registerDiagnosticRoutes(
+			mux,
+			manager,
+			settings[0].diagnostics,
+			"http://"+expectedHost,
+		)
+
 		registerTagRoutes(
 			mux,
 			manager,
@@ -134,7 +141,12 @@ func newWorkspaceSessionServer(
 
 		return newHTTPServer(
 			expectedHost,
-			coordinator.guard(mux),
+			coordinator.guard(
+				diagnosticOperations(
+					settings[0].diagnostics,
+					mux,
+				),
+			),
 		)
 	}
 

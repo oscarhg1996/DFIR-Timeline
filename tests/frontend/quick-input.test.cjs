@@ -121,7 +121,31 @@ function harness(options = {}) {
         }
     }
 
+    class MockFileReader {
+        readAsArrayBuffer(file) {
+            if (options.evidenceReadFailure) {
+                this.onerror?.();
+                return;
+            }
+
+            file.arrayBuffer().then(bytes => {
+                this.result = bytes;
+                this.onload?.();
+            }).catch(() => {
+                this.onerror?.();
+            });
+        }
+
+        abort() {
+            this.onabort?.();
+        }
+    }
+
     const window = {
+        navigator: {
+            userAgent: options.userAgent || ""
+        },
+
         opener: options.opener ?? null,
 
         matchMedia() {
@@ -173,6 +197,8 @@ function harness(options = {}) {
 
         URL,
         File,
+        FileReader: MockFileReader,
+        ArrayBuffer,
         BroadcastChannel: MockChannel,
         setInterval: () => 1,
         clearInterval: () => {},
@@ -922,4 +948,104 @@ test("Timezone suggestions clear on session closure", async () => {
         h.ui("zone-suggestions").children.length, 0
     );
     assert.equal(h.ui("zone").value, "");
+});
+
+
+test("Safari Input transfers buffered evidence", async () => {
+    const h = harness({
+        userAgent: "Mozilla/5.0 AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15"
+    });
+
+    const channel = connect(h);
+    await enter(h);
+
+    const file = new File(
+        ["Synthetic evidence"],
+        "Evidence.txt",
+        { type: "text/plain" }
+    );
+
+    h.ui("files").files = [file];
+
+    await h.ui("files").fire("change");
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    assert.ok(submission);
+    assert.equal(submission.files, undefined);
+    assert.equal(submission.fileSnapshots.length, 1);
+
+    const snapshot = submission.fileSnapshots[0];
+
+    assert.equal(snapshot.name, file.name);
+    assert.equal(snapshot.mediaType, file.type);
+    assert.equal(snapshot.bytes.byteLength, file.size);
+
+    assert.equal(
+        Buffer.from(snapshot.bytes).toString("utf8"),
+        "Synthetic evidence"
+    );
+
+    channel.receive({
+        type: "saved",
+        sequence: submission.sequence
+    });
+
+    assert.equal(h.ui("attachments").children.length, 0);
+});
+
+
+test("Safari evidence read failure retains draft", async () => {
+    const h = harness({
+        userAgent: "AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15",
+        evidenceReadFailure: true
+    });
+
+    const channel = connect(h);
+    await enter(h);
+
+    h.ui("files").files = [
+        new File(["Synthetic"], "Evidence.txt")
+    ];
+
+    await h.ui("files").fire("change");
+    await h.ui("form").fire("submit");
+
+    assert.equal(
+        channel.messages.some(message => message.type === "add"),
+        false
+    );
+
+    assert.equal(h.ui("title").value, "Synthetic event");
+    assert.equal(h.ui("attachments").children.length, 1);
+    assert.equal(h.ui("submit").disabled, false);
+});
+
+
+test("Chrome Input retains original evidence transport", async () => {
+    const h = harness({
+        userAgent: "AppleWebKit/537.36 Chrome/140.0 Safari/537.36",
+        evidenceReadFailure: true
+    });
+
+    const channel = connect(h);
+    await enter(h);
+
+    h.ui("files").files = [
+        new File(["Synthetic"], "Evidence.txt")
+    ];
+
+    await h.ui("files").fire("change");
+    await h.ui("form").fire("submit");
+
+    const submission = channel.messages.find(
+        message => message.type === "add"
+    );
+
+    assert.ok(submission);
+    assert.equal(submission.files.length, 1);
+    assert.equal(submission.fileSnapshots, undefined);
 });

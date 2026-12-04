@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/diagnostics"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/tagbank"
 	"net/http"
 
@@ -13,9 +14,10 @@ import (
 const maxStorageRequestSize = 4096
 
 type storageSettings struct {
-	tags      *tagbank.Store
-	restart   *restartCoordinator
-	selection *storageSelectionController
+	diagnostics *diagnostics.Logger
+	tags        *tagbank.Store
+	restart     *restartCoordinator
+	selection   *storageSelectionController
 
 	load     func() (storageconfig.Config, error)
 	save     func(storageconfig.Config) error

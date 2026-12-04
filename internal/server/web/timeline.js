@@ -1417,6 +1417,70 @@
 
                 connection.sequence = data.sequence;
 
+                let receivedFiles = [];
+
+                try {
+                    if (data.files !== undefined) {
+                        if (data.fileSnapshots !== undefined ||
+                            !validFiles(data.files)) {
+                            throw new Error("Invalid evidence transport");
+                        }
+
+                        receivedFiles = data.files;
+                    }
+
+                    if (data.fileSnapshots !== undefined) {
+                        const snapshots = data.fileSnapshots;
+
+                        if (!Array.isArray(snapshots) ||
+                            snapshots.length > 20) {
+                            throw new Error("Invalid evidence batch");
+                        }
+
+                        let total = 0;
+
+                        for (const snapshot of snapshots) {
+                            if (!snapshot ||
+                                typeof snapshot.name !== "string" ||
+                                !snapshot.name ||
+                                snapshot.name.length > 1024 ||
+                                typeof snapshot.mediaType !== "string" ||
+                                snapshot.mediaType.length > 255 ||
+                                !Number.isSafeInteger(snapshot.lastModified) ||
+                                !(snapshot.bytes instanceof ArrayBuffer) ||
+                                snapshot.bytes.byteLength >
+                                    100 * 1024 * 1024) {
+                                throw new Error("Invalid evidence");
+                            }
+
+                            total += snapshot.bytes.byteLength;
+
+                            if (total > 250 * 1024 * 1024) {
+                                throw new Error("Evidence limit exceeded");
+                            }
+                        }
+
+                        receivedFiles = snapshots.map(snapshot =>
+                            new File(
+                                [snapshot.bytes],
+                                snapshot.name,
+                                {
+                                    type: snapshot.mediaType,
+                                    lastModified: snapshot.lastModified
+                                }
+                            )
+                        );
+                    }
+                } catch {
+                    reply({
+                        type: "rejected",
+                        sequence: data.sequence,
+                        message: "Evidence transfer failed validation."
+                    });
+
+                    return;
+                }
+
                 if (view !== "analyst" ||
                     pending || blocked || dirty ||
                     timezonePending || connection.saving ||
@@ -1433,9 +1497,7 @@
                         data.references === undefined
                             ? [] : data.references
                     ) ||
-                    !validFiles(
-                        data.files === undefined ? [] : data.files
-                    )) {
+                    !validFiles(receivedFiles)) {
 
                     reply({
                         type: "rejected",
@@ -1478,7 +1540,7 @@
                 try {
                     const result = await mutate(
                         "POST", eventPath(),
-                        evidencePayload(payload, data.files || [])
+                        evidencePayload(payload, receivedFiles)
                     );
 
                     if (!current()) return;

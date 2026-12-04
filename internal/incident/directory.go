@@ -2,6 +2,7 @@ package incident
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -29,6 +30,21 @@ func DefaultStorageDirectory() (string, error) {
 	switch runtime.GOOS {
 	case "windows":
 		return `C:\DFIR-Timeline\Incidents`, nil
+
+	case "darwin":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+
+		if !filepath.IsAbs(home) {
+			return "", ErrInvalidStorageLocation
+		}
+
+		return filepath.Join(
+			home, "DFIR-Timeline", "Incidents",
+		), nil
+
 	default:
 		return "", ErrUnsupportedPlatform
 	}

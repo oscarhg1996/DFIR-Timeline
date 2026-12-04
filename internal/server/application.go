@@ -96,6 +96,8 @@ func newWorkspaceApplicationServer(
 	}
 
 	if settings != nil {
+		settings.diagnostics = options[0].Diagnostics
+
 		settings.tags, err = tagbank.NewStore(
 			options[0].ConfigDirectory,
 		)

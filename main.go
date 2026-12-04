@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/browser"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/diagnostics"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
 )
 
-const version = "0.9.0"
+const version = "0.10.0"
 
 func applicationBanner() string {
 	return fmt.Sprintf("DFIR-Timeline v%s", version)
@@ -27,7 +28,7 @@ func main() {
 	fmt.Println(applicationBanner())
 
 	if err := run(); err != nil {
-		log.Printf("Application error: %v", err)
+		log.Print("Application failed. Review local diagnostics if available.")
 		os.Exit(1)
 	}
 }
@@ -52,8 +53,47 @@ func runApplicationCycle(ctx context.Context) (result error) {
 		return fmt.Errorf("initialize profile directory: %w", err)
 	}
 
+	diagnosticLog, diagnosticErr := diagnostics.New(
+		directory,
+		version,
+	)
+
+	if diagnosticErr != nil {
+		log.Print("Local diagnostics unavailable.")
+	} else {
+		defer func() {
+			switch {
+			case result == errRestartRequested:
+				recordDiagnostic(
+					diagnosticLog,
+					diagnostics.ApplicationRestart,
+				)
+			case result != nil:
+				recordDiagnostic(
+					diagnosticLog,
+					diagnostics.ApplicationFailed,
+				)
+			default:
+				recordDiagnostic(
+					diagnosticLog,
+					diagnostics.ApplicationStopped,
+				)
+			}
+
+			if err := diagnosticLog.Close(); err != nil {
+				log.Print("Unable to close diagnostics.")
+			}
+		}()
+
+		recordDiagnostic(
+			diagnosticLog,
+			diagnostics.ApplicationStarted,
+		)
+	}
+
 	store, err := profile.NewStore(directory)
 	if err != nil {
+		recordDiagnostic(diagnosticLog, diagnostics.ProfileStorageFailed)
 		return fmt.Errorf("initialize profile store: %w", err)
 	}
 
@@ -64,6 +104,11 @@ func runApplicationCycle(ctx context.Context) (result error) {
 			"Incident storage unavailable. " +
 				"Incident management will be unavailable.",
 		)
+		recordDiagnostic(
+			diagnosticLog,
+			diagnostics.StorageUnavailable,
+		)
+
 		incidentStore = nil
 	} else {
 		defer func() {
@@ -83,6 +128,7 @@ func runApplicationCycle(ctx context.Context) (result error) {
 		incidentStore,
 		true,
 		server.StorageOptions{
+			Diagnostics:     diagnosticLog,
 			ConfigDirectory: directory,
 			ActiveConfig:    activeConfig,
 		},
@@ -134,8 +180,15 @@ func runApplicationWithWorkspace(
 		return errors.New("browser launcher unavailable")
 	}
 
+	var diagnosticLog *diagnostics.Logger
+
+	if len(storageOptions) == 1 {
+		diagnosticLog = storageOptions[0].Diagnostics
+	}
+
 	listener, err := server.NewListener()
 	if err != nil {
+		recordDiagnostic(diagnosticLog, diagnostics.ListenerFailed)
 		return fmt.Errorf("create listener: %w", err)
 	}
 	defer listener.Close()
@@ -171,6 +224,7 @@ func runApplicationWithWorkspace(
 	}
 
 	if err != nil {
+		recordDiagnostic(diagnosticLog, diagnostics.ServerInitializationFailed)
 		return fmt.Errorf("initialize application server: %w", err)
 	}
 
@@ -194,8 +248,10 @@ func runApplicationWithWorkspace(
 		)
 
 		if err != nil {
+			recordDiagnostic(diagnosticLog, diagnostics.AuthenticationSetupFailed)
 			log.Print("Unable to prepare application authentication.")
 		} else if err := launchBrowser(launchURL); err != nil {
+			recordDiagnostic(diagnosticLog, diagnostics.BrowserLaunchFailed)
 			log.Print(
 				"Automatic browser launch failed. " +
 					"Restart the application to authenticate.",
@@ -290,5 +346,20 @@ func runApplicationWithWorkspace(
 
 		fmt.Println("Application stopped.")
 		return nil
+	}
+}
+
+// recordDiagnostic records only approved diagnostic events.
+// Diagnostic failures must not interrupt an investigation.
+func recordDiagnostic(
+	logger *diagnostics.Logger,
+	event diagnostics.Event,
+) {
+	if logger == nil {
+		return
+	}
+
+	if err := logger.Record(event); err != nil {
+		log.Print("Unable to record diagnostic event.")
 	}
 }

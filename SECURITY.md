@@ -2,7 +2,7 @@
 
 ## Project Status
 
-DFIR-Timeline is currently under development and has not yet been validated for operational or production use.
+DFIR-Timeline v0.10.0 is an early-access release with internal functional and security validation. It has not undergone independent security assessment or enterprise production certification.
 
 ## Security Principles
 
@@ -20,9 +20,9 @@ DFIR-Timeline is designed around the following principles:
 
 ## Supported Versions
 
-No production-supported versions are currently available.
+Version 0.10.0 is the current early-access release. No enterprise production support or security update SLA is provided.
 
-Supported versions will be documented following the first validated public release.
+Security findings will be evaluated against the current release. Previous development milestones are not maintained.
 
 ## Reporting a Vulnerability
 
@@ -43,7 +43,7 @@ Do not include confidential organizational information, credentials, or actual i
 
 ## Security Validation
 
-The project intends to use:
+The project's validation process includes:
 
 - Manual source-code review.
 - Automated unit and integration testing.
@@ -71,7 +71,7 @@ Users remain responsible for appropriate workstation security, encryption, acces
 No software can be guaranteed free of vulnerabilities.
 ## Application Authentication Limitations
 
-The v0.1 application uses a local investigator profile,
+The application uses a local investigator profile,
 automatic startup authentication and PIN-based session
 recovery.
 
@@ -125,5 +125,44 @@ Explicit URL opening can initiate external browser connections.
 The application does not automatically retrieve URL contents.
 
 Loopback-only listening has been observed on Windows.
-Comprehensive dynamic network validation remains outstanding
-and is deferred to the v0.8 security validation milestone.
+Dynamic Windows network validation was performed during v0.8.
+Equivalent comprehensive validation across all macOS
+configurations remains outstanding.
+
+
+## Application Diagnostics
+
+Diagnostic records are stored locally and use an approved set of
+structured event codes and metadata fields.
+
+The diagnostic logger is designed not to record:
+
+- Credentials, PINs or session tokens.
+- Investigator names or investigation identifiers.
+- Investigation descriptions or evidence contents.
+- Request bodies or raw application error messages.
+- User-specific filesystem paths.
+
+Diagnostic exports require explicit investigator authorization.
+
+No diagnostic records are automatically uploaded. Investigators
+should review exported archives before voluntarily sharing them.
+
+Diagnostic coverage is intentionally limited. Missing, malformed
+or unavailable diagnostic records may prevent useful troubleshooting.
+
+## Release Integrity
+
+Release artifacts should be obtained from the repository's
+official GitHub Releases page.
+
+Verify downloaded archive SHA-256 checksums before use.
+Checksums establish consistency with the published manifest;
+they are not equivalent to trusted publisher code signing.
+
+Distribution signing status is documented in the release notes.
+
+## v0.10 Validation
+
+See docs/security-validation-v0.10.md for internal validation
+results, credential scanning scope and residual risks.

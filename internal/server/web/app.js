@@ -130,7 +130,123 @@
         setSettingsPending(false);
     }
 
+    let diagnosticExportPending = false;
+    let diagnosticExportGeneration = 0;
+
+    const diagnosticButton =
+        document.getElementById("diagnostics-export");
+
+    const diagnosticStatus =
+        document.getElementById("diagnostics-status");
+
+    function resetDiagnosticExport() {
+        diagnosticExportGeneration++;
+        diagnosticExportPending = false;
+
+        if (diagnosticButton) {
+            diagnosticButton.disabled = false;
+        }
+
+        if (diagnosticStatus) {
+            diagnosticStatus.textContent = "";
+        }
+    }
+
+    async function exportDiagnostics() {
+        if (!diagnosticButton ||
+            !diagnosticStatus ||
+            !sessionToken ||
+            currentInvestigator === null ||
+            settingsUI.section.hidden ||
+            diagnosticExportPending) {
+            return;
+        }
+
+        if (!window.confirm(
+            "Export local diagnostic records to a ZIP file? " +
+            "Nothing will be uploaded automatically."
+        )) {
+            return;
+        }
+
+        const token = sessionToken;
+        const generation = ++diagnosticExportGeneration;
+
+        const current = () =>
+            sessionToken === token &&
+            generation === diagnosticExportGeneration &&
+            !settingsUI.section.hidden;
+
+        diagnosticExportPending = true;
+        diagnosticButton.disabled = true;
+
+        diagnosticStatus.textContent =
+            "Preparing diagnostic export...";
+
+        try {
+            const response = await profileRequest(
+                "/api/diagnostics/export",
+                "POST",
+                { confirm: true }
+            );
+
+            if (!current()) return;
+
+            if (!response.ok ||
+                response.headers.get("Content-Type") !==
+                    "application/zip") {
+                throw new Error("Diagnostic export unavailable");
+            }
+
+            const blob = await response.blob();
+
+            if (!current()) return;
+
+            if (blob.size === 0 ||
+                blob.size > 26 * 1024 * 1024) {
+                throw new Error("Invalid diagnostic archive");
+            }
+
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+
+            try {
+                link.href = url;
+                link.download =
+                    "DFIR-Timeline-Diagnostics.zip";
+
+                document.body.append(link);
+                link.click();
+
+                diagnosticStatus.textContent =
+                    "Diagnostic download initiated.";
+            } finally {
+                link.remove();
+                setTimeout(
+                    () => URL.revokeObjectURL(url),
+                    1000
+                );
+            }
+
+        } catch {
+            if (current()) {
+                diagnosticStatus.textContent =
+                    "Unable to export diagnostic logs.";
+            }
+        } finally {
+            if (generation === diagnosticExportGeneration) {
+                diagnosticExportPending = false;
+                diagnosticButton.disabled = false;
+            }
+        }
+    }
+
+    diagnosticButton?.addEventListener(
+        "click", exportDiagnostics
+    );
+
     function resetSettings() {
+        resetDiagnosticExport();
         currentInvestigator = null;
 
         hideSettingsInterface();
@@ -178,6 +294,7 @@
     }
 
     function closeSettings() {
+        resetDiagnosticExport();
         if (settingsPending || storageSettings?.isPending()) {
             return;
         }
