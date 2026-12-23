@@ -1,0 +1,58 @@
+{
+    "schema_version": 1,
+    "intelligence": {
+        "summary": "Simulated phishing campaign targeting employee credentials.",
+        "threat_actors": [],
+        "malware": [],
+        "vulnerabilities": [],
+        "sources": [
+            {
+                "id": "SRC-001",
+                "title": "Example Threat Advisory",
+                "publisher": "Test Research Team",
+                "url": "https://example.com/advisory",
+                "published_at": "2026-12-01"
+            }
+        ],
+        "iocs": [
+            {
+                "id": "IOC-001",
+                "type": "domain",
+                "value": "malicious.example",
+                "description": "Reported phishing domain",
+                "source_ids": ["SRC-001"]
+            },
+            {
+                "id": "IOC-002",
+                "type": "ipv4",
+                "value": "192.0.2.10",
+                "description": "Simulated infrastructure",
+                "source_ids": ["SRC-001"]
+            }
+        ],
+        "ioas": [
+            {
+                "id": "IOA-001",
+                "name": "Suspicious PowerShell execution",
+                "description": "Review unusual script execution.",
+                "source_ids": ["SRC-001"]
+            }
+        ],
+        "ttps": [
+            {
+                "id": "TTP-001",
+                "technique_id": "T1059.001",
+                "name": "PowerShell",
+                "description": "Reported script execution behavior.",
+                "source_ids": ["SRC-001"]
+            }
+        ],
+        "mitigations": [
+            {
+                "id": "MIT-001",
+                "description": "Review endpoint and email security controls.",
+                "source_ids": ["SRC-001"]
+            }
+        ]
+    }
+}
