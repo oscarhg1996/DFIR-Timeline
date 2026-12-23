@@ -104,7 +104,7 @@ func DecodeImport(reader io.Reader) (IntelligenceImport, error) {
 	return record, nil
 }
 
-// ApplyImport populates an empty intelligence collection.
+// ApplyImport merges intelligence into the selected hunt.
 // It does not persist changes or alter hunting activities.
 func ApplyImport(
 	record Hunt,
@@ -118,11 +118,16 @@ func ApplyImport(
 		return Hunt{}, err
 	}
 
-	if !record.Intelligence.IsEmpty() {
-		return Hunt{}, ErrExistingIntelligence
+	merged, err := MergeIntelligence(
+		record.Intelligence,
+		imported.Intelligence,
+	)
+
+	if err != nil {
+		return Hunt{}, err
 	}
 
-	record.Intelligence = imported.Intelligence
+	record.Intelligence = merged
 
 	if err := record.Validate(); err != nil {
 		return Hunt{}, err

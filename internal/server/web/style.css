@@ -1722,3 +1722,330 @@ body.quick-input-window {
 .quick-input-panel .brand-heading {
     gap: 8px;
 }
+
+/* Threat hunting workspace */
+
+.hunt-navigation {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 1.25rem 0;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.hunt-navigation button {
+    flex: 1;
+    min-width: 150px;
+}
+
+#hunt-workspace {
+    margin-top: 1rem;
+}
+
+.hunt-list {
+    display: grid;
+    gap: 0.75rem;
+    list-style: none;
+    padding: 0;
+}
+
+.hunt-entry,
+.hunt-panel,
+.hunt-metric {
+    padding: 1rem;
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    border-radius: 8px;
+}
+
+.hunt-panel {
+    margin-top: 1rem;
+}
+
+.hunt-entry h4 {
+    margin-top: 0;
+}
+
+.hunt-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+
+.hunt-metric {
+    display: grid;
+    gap: 0.25rem;
+}
+
+.hunt-metric strong {
+    font-size: 1.8rem;
+}
+
+.hunt-metric span {
+    font-size: 0.85rem;
+}
+
+.hunt-preserve-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#hunt-workspace textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+}
+
+#hunt-detail-title {
+    overflow-wrap: anywhere;
+}
+/* Hunt form styling correction */
+
+#hunt-workspace textarea {
+    background-color: #111827;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 0.85rem;
+    font: inherit;
+    line-height: 1.5;
+    min-height: 100px;
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+}
+
+#hunt-workspace textarea:focus {
+    outline: 2px solid #3b82f6;
+    outline-offset: 1px;
+}
+
+#hunt-workspace textarea:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+/* Hunt intelligence interface */
+
+.hunt-metrics {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.hunt-metric {
+    min-width: 0;
+    padding: 0.85rem;
+}
+
+.hunt-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin: 1.25rem 0;
+}
+
+.hunt-tabs button {
+    min-width: 0;
+    padding: 0.75rem 0.5rem;
+}
+
+.hunt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.hunt-intelligence-section {
+    margin-top: 0.75rem;
+    padding: 1rem;
+    border: 1px solid #334155;
+    border-radius: 8px;
+}
+
+.hunt-intelligence-section summary {
+    cursor: pointer;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.hunt-intelligence-entry {
+    margin-top: 0.75rem;
+    padding: 0.85rem;
+    background: #111827;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+
+.hunt-intelligence-entry p {
+    margin: 0.35rem 0;
+}
+
+#hunt-import-file {
+    width: 100%;
+    box-sizing: border-box;
+    background: #111827;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 0.85rem;
+    font: inherit;
+}
+
+#hunt-import-file::file-selector-button {
+    background: #1e293b;
+    color: #f1f5f9;
+    border: 1px solid #475569;
+    border-radius: 5px;
+    padding: 0.5rem 0.75rem;
+    margin-right: 0.75rem;
+    cursor: pointer;
+    font: inherit;
+}
+
+#hunt-import-file:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+#hunt-import-preview {
+    margin-top: 1rem;
+    border-top: 1px solid #334155;
+    padding-top: 1rem;
+}
+
+#hunt-workspace [hidden] {
+    display: none !important;
+}
+
+@media (max-width: 800px) {
+    .hunt-metrics {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .hunt-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .hunt-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .hunt-actions > button {
+        width: 100%;
+    }
+}
+/* Interactive IOC bank */
+
+button.hunt-metric {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+button.hunt-metric:hover {
+    background: #243247;
+    border-color: #3b82f6;
+}
+
+button.hunt-metric:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
+}
+
+.hunt-bank-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+}
+
+.hunt-bank-toolbar label {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.hunt-bank-toolbar input,
+.hunt-bank-toolbar select {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 0.85rem;
+    background: #111827;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.hunt-ioc-group {
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 1rem;
+    margin-top: 1rem;
+}
+
+.hunt-bank-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 0.5rem 0;
+}
+
+.hunt-bank-header h4 {
+    margin: 0;
+}
+
+.hunt-bank-header button {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 0.55rem 0.8rem;
+}
+
+.hunt-ioc-row {
+    background: #111827;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 0.85rem;
+    margin-top: 0.75rem;
+}
+
+.hunt-ioc-value {
+    flex: 1;
+    min-width: 0;
+    color: #f1f5f9;
+    font-family: Consolas, Monaco, monospace;
+    font-size: 0.9rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.hunt-ioc-row details {
+    font-size: 0.85rem;
+    color: #94a3b8;
+}
+
+.hunt-ioc-row summary {
+    cursor: pointer;
+}
+
+#hunt-ioc-bank,
+#hunt-ioa-bank,
+#hunt-ttp-bank {
+    scroll-margin-top: 1rem;
+}
+
+@media (max-width: 600px) {
+    .hunt-bank-toolbar {
+        grid-template-columns: 1fr;
+    }
+}

@@ -273,14 +273,7 @@ func registerHuntMutations(
 				r.PathValue("id"), revision, imported,
 			)
 
-			if errors.Is(err, hunt.ErrExistingIntelligence) {
-				writeHuntError(
-					w, http.StatusConflict,
-					"intelligence_exists",
-					"Hunt already contains intelligence",
-				)
-				return
-			}
+			// Additional intelligence imports are supported.
 
 			if err != nil {
 				writeHuntStoreError(w, err)

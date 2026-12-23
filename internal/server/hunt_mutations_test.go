@@ -390,53 +390,49 @@ func TestHuntMutationSizeLimit(t *testing.T) {
 	}
 }
 
-func TestHuntMutationRejectsImportOverwrite(t *testing.T) {
+func TestHuntMutationAdditionalImport(t *testing.T) {
 	f := newHuntAPIFixture(t, true, true)
 	record := createMutationTestHunt(t, f)
 
 	path := "/api/hunts/" + record.ID + "/intelligence/import"
 
-	imported := hunt.IntelligenceImport{
-		SchemaVersion: 1,
-		Intelligence: hunt.Intelligence{
-			Summary: "First intelligence import",
-		},
-	}
+	for _, summary := range []string{
+		"First intelligence import",
+		"Additional intelligence import",
+	} {
+		imported := hunt.IntelligenceImport{
+			SchemaVersion: 1,
+			Intelligence: hunt.Intelligence{
+				Summary: summary,
+			},
+		}
 
-	record = decodeTestHunt(
-		t,
-		f.valid(
-			http.MethodPost,
-			path,
-			mutationBody(
-				t, record.Revision,
-				"import", imported,
+		record = decodeTestHunt(
+			t,
+			f.valid(
+				http.MethodPost,
+				path,
+				mutationBody(
+					t, record.Revision,
+					"import", imported,
+				),
 			),
-		),
-		http.StatusOK,
-	)
-
-	imported.Intelligence.Summary = "Replacement intelligence"
-
-	response := f.valid(
-		http.MethodPost,
-		path,
-		mutationBody(
-			t, record.Revision,
-			"import", imported,
-		),
-	)
-
-	if response.Code != http.StatusConflict {
-		t.Fatal("existing intelligence was overwritten")
+			http.StatusOK,
+		)
 	}
 
 	saved, err := f.store.Get(record.ID)
 
-	if err != nil ||
-		saved.Intelligence.Summary != "First intelligence import" ||
-		saved.Revision != record.Revision {
-		t.Fatal("rejected import modified stored intelligence")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if saved.Revision != 3 ||
+		!strings.Contains(saved.Intelligence.Summary,
+			"First intelligence import") ||
+		!strings.Contains(saved.Intelligence.Summary,
+			"Additional intelligence import") {
+		t.Fatal("incremental intelligence import failed")
 	}
 }
 

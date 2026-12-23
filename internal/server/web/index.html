@@ -11,6 +11,8 @@
     <script src="/assets/incidents.js" defer></script>
     <script src="/assets/storage.js" defer></script>
     <script src="/assets/timeline.js" defer></script>
+    <script src="/assets/hunt-intelligence.js" defer></script>
+    <script src="/assets/hunts.js" defer></script>
     <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -212,7 +214,297 @@
 
                 <h3 id="investigator-name"></h3>
 
-                <section id="incident-workspace"
+                <nav id="workspace-navigation"
+     class="hunt-navigation"
+     aria-label="Investigation workspace">
+    <button id="workspace-incidents"
+            class="primary-button"
+            type="button"
+            aria-pressed="true">
+        Incident Response
+    </button>
+
+    <button id="workspace-hunts"
+            class="secondary-button"
+            type="button"
+            aria-pressed="false">
+        Threat Hunting
+    </button>
+</nav>
+
+<section id="hunt-workspace"
+         aria-labelledby="hunt-workspace-title"
+         hidden>
+
+    <h3 id="hunt-workspace-title">Threat Hunting</h3>
+
+    <p id="hunt-status" class="muted" role="status"></p>
+
+    <p id="hunt-error"
+       class="form-error"
+       role="alert"
+       hidden></p>
+
+    <section id="hunt-catalog">
+        <h4>Saved Threat Hunts</h4>
+
+        <div class="form-field">
+            <label for="hunt-search">Search hunts</label>
+            <input id="hunt-search"
+                   type="search"
+                   maxlength="250"
+                   autocomplete="off">
+        </div>
+
+        <button id="hunt-refresh"
+                type="button"
+                class="secondary-button">
+            Refresh Hunts
+        </button>
+
+        <ul id="hunt-list" class="hunt-list"></ul>
+
+        <section class="hunt-panel">
+            <h4>Create Threat Hunt</h4>
+
+            <form id="hunt-create-form"
+                  method="post"
+                  autocomplete="off">
+
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label for="hunt-create-title">
+                            Hunt title
+                        </label>
+
+                        <input id="hunt-create-title"
+                               type="text"
+                               maxlength="250"
+                               required>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="hunt-create-case">
+                            Case or reference number
+                        </label>
+
+                        <input id="hunt-create-case"
+                               type="text"
+                               maxlength="100">
+                    </div>
+                </div>
+
+                <div class="form-field">
+                    <label for="hunt-create-objective">
+                        Hunting Objective
+                    </label>
+
+                    <textarea id="hunt-create-objective"
+                              rows="3"
+                              maxlength="20000"></textarea>
+                </div>
+
+                <div class="form-field">
+                    <label for="hunt-create-scope">
+                        Scope
+                    </label>
+
+                    <textarea id="hunt-create-scope"
+                              rows="3"
+                              maxlength="20000"></textarea>
+                </div>
+
+                <button id="hunt-create-submit"
+                        type="submit"
+                        class="primary-button">
+                    Create Threat Hunt
+                </button>
+            </form>
+        </section>
+    </section>
+
+    <section id="hunt-detail" hidden>
+
+        <button id="hunt-back"
+                type="button"
+                class="secondary-button">
+            Return to Threat Hunts
+        </button>
+
+        <h2 id="hunt-detail-title"></h2>
+
+        <p id="hunt-detail-metadata" class="muted"></p>
+
+        <nav id="hunt-tab-navigation"
+     class="hunt-tabs"
+     aria-label="Threat hunt sections">
+
+    <button id="hunt-tab-overview"
+            type="button"
+            class="primary-button"
+            aria-pressed="true">
+        Overview
+    </button>
+
+    <button id="hunt-tab-intelligence"
+            type="button"
+            class="secondary-button"
+            aria-pressed="false">
+        Intelligence
+    </button>
+
+    <button id="hunt-tab-activities"
+            type="button"
+            class="secondary-button"
+            aria-pressed="false">
+        Activities
+    </button>
+
+    <button id="hunt-tab-assessment"
+            type="button"
+            class="secondary-button"
+            aria-pressed="false">
+        Assessment
+    </button>
+</nav>
+
+<section id="hunt-overview-panel">
+
+    <section class="hunt-panel">
+        <h4>Hunting Objective</h4>
+        <p id="hunt-overview-objective"
+           class="hunt-preserve-text"></p>
+
+        <h4>Scope</h4>
+        <p id="hunt-overview-scope"
+           class="hunt-preserve-text"></p>
+    </section>
+
+    <div class="hunt-metrics">
+            <button type="button" class="hunt-metric" id="hunt-metric-iocs">
+                <strong id="hunt-count-iocs">0</strong>
+                <span>IOCs</span>
+            </button>
+
+            <button type="button" class="hunt-metric" id="hunt-metric-ioas">
+                <strong id="hunt-count-ioas">0</strong>
+                <span>IOAs</span>
+            </button>
+
+            <button type="button" class="hunt-metric" id="hunt-metric-ttps">
+                <strong id="hunt-count-ttps">0</strong>
+                <span>TTPs</span>
+            </button>
+
+            <button type="button" class="hunt-metric" id="hunt-metric-activities">
+                <strong id="hunt-count-activities">0</strong>
+                <span>Activities</span>
+            </button>
+
+            <button type="button" class="hunt-metric" id="hunt-metric-completed">
+                <strong id="hunt-count-completed">0</strong>
+                <span>Completed</span>
+            </button>
+        </div>
+
+        <section class="hunt-panel">
+            <h4>Intelligence Summary</h4>
+            <p id="hunt-detail-summary"
+               class="hunt-preserve-text"></p>
+        </section>
+</section>
+
+<section id="hunt-intelligence-panel" hidden>
+
+    <h3>Threat Intelligence</h3>
+
+    <section class="hunt-panel">
+        <h4>Import Threat Intelligence</h4>
+
+        <p class="muted">
+            Import a supported threat intelligence JSON file.
+            Files are processed locally.
+        </p>
+
+        <div class="form-field">
+            <label for="hunt-import-file">
+                Intelligence JSON File
+            </label>
+
+            <input id="hunt-import-file"
+                   type="file"
+                   accept=".json,application/json">
+        </div>
+
+        <p id="hunt-import-status"
+           class="muted"
+           role="status"></p>
+
+        <section id="hunt-import-preview" hidden>
+
+            <h4>Import Preview</h4>
+
+            <p class="privacy-note">
+                Review the supplied intelligence before importing.
+                External intelligence has not been independently verified.
+            </p>
+
+            <div id="hunt-import-preview-content"></div>
+
+            <div class="hunt-actions">
+
+                <button id="hunt-import-confirm"
+                        type="button"
+                        class="primary-button">
+                    Confirm Import
+                </button>
+
+                <button id="hunt-import-cancel"
+                        type="button"
+                        class="secondary-button">
+                    Cancel Import
+                </button>
+            </div>
+        </section>
+    </section>
+
+    <div id="hunt-intelligence-content"></div>
+
+</section>
+
+<section id="hunt-activities-panel" hidden>
+
+    <section class="hunt-panel">
+        <h3>Hunting Activities</h3>
+
+        <p class="muted">
+            Activity management interface is under development.
+        </p>
+    </section>
+
+</section>
+
+<section id="hunt-assessment-panel" hidden>
+
+    <section class="hunt-panel">
+        <h3>Hunt Assessment</h3>
+
+        <p class="muted">
+            Assessment editing interface is under development.
+        </p>
+    </section>
+
+</section>
+
+        <p class="privacy-note">
+            Threat hunting records are stored locally.
+            Hunting activities and conclusions are determined
+            by the investigator.
+        </p>
+    </section>
+</section>
+
+<section id="incident-workspace"
          aria-labelledby="incident-workspace-title"
          hidden>
 

@@ -19,6 +19,13 @@
 
     let sessionToken = null;
     let incidentCatalog = null;
+    let huntWorkspace = null;
+    let selectedWorkspace = "incidents";
+
+    const workspaceNavigation = {
+        incidents: document.getElementById("workspace-incidents"),
+        hunts: document.getElementById("workspace-hunts")
+    };
 
     const profileUI = {
         setup: document.getElementById("profile-setup"),
@@ -256,6 +263,11 @@
     }
 
     function openSettings() {
+        if (huntWorkspace?.isPending() ||
+            huntWorkspace?.hasUnresolvedEdits()) {
+            window.alert("Finish or cancel pending hunt changes first.");
+            return;
+        }
         if (incidentCatalog?.hasUnresolvedEdits()) {
             applicationStatus.textContent =
                 "Resolve unsaved investigation edits before opening settings.";
@@ -285,6 +297,7 @@
             currentInvestigator.last_name;
 
         incidentCatalog?.reset();
+        huntWorkspace?.reset();
         profileUI.workspace.hidden = true;
         settingsUI.section.hidden = false;
         settingsUI.open.hidden = true;
@@ -308,7 +321,7 @@
             profileUI.workspace.hidden = false;
             settingsUI.open.hidden = false;
             settingsUI.open.disabled = false;
-            void incidentCatalog?.show();
+            void showSelectedWorkspace();
         }
     }
 
@@ -765,7 +778,7 @@
         applicationStatus.textContent =
             "Investigator profile loaded. Workspace ready.";
 
-        void incidentCatalog?.show();
+        void showSelectedWorkspace();
     }
 
     async function profileRequest(path, method, data) {
@@ -797,7 +810,13 @@
                 options.signal = AbortSignal.timeout(190000);
             } else {
                 headers["Content-Type"] = "application/json";
-                options.body = JSON.stringify(data);
+                if (typeof data === "string" &&
+                    method === "POST" &&
+                    /^\/api\/hunts\/[0-9a-f-]{36}\/intelligence\/import$/.test(path)) {
+                    options.body = data;
+                } else {
+                    options.body = JSON.stringify(data);
+                }
             }
         }
 
@@ -1184,7 +1203,9 @@
     }
 
     function lockWorkspace(message) {
+        selectedWorkspace = "incidents";
         incidentCatalog?.reset();
+        huntWorkspace?.reset();
         resetSettings();
         hideUnlockInterface();
         activityPending = false;
@@ -1662,7 +1683,9 @@
             recoveryPending ||
             !settingsUI.section.hidden ||
             incidentCatalog?.isCreationPending() ||
-            incidentCatalog?.hasUnresolvedEdits()) {
+            incidentCatalog?.hasUnresolvedEdits() ||
+            huntWorkspace?.isPending() ||
+            huntWorkspace?.hasUnresolvedEdits()) {
             window.alert(
                 "Save or cancel pending changes, close Settings " +
                 "and close Quick Input before exiting."
@@ -1745,6 +1768,118 @@
             exitButton.disabled = false;
         }
     });
+
+    function updateWorkspaceNavigation() {
+        for (const [name, button] of Object.entries(
+            workspaceNavigation
+        )) {
+            if (!button) continue;
+
+            const selected = selectedWorkspace === name;
+
+            button.setAttribute(
+                "aria-pressed", String(selected)
+            );
+
+            button.classList.toggle("primary-button", selected);
+            button.classList.toggle("secondary-button", !selected);
+        }
+    }
+
+    function showSelectedWorkspace() {
+        if (sessionToken === null ||
+            currentInvestigator === null ||
+            profileUI.workspace.hidden) {
+            return;
+        }
+
+        updateWorkspaceNavigation();
+
+        if (selectedWorkspace === "hunts" && huntWorkspace) {
+            incidentCatalog?.reset();
+
+            return huntWorkspace.show();
+        }
+
+        huntWorkspace?.reset();
+
+        return incidentCatalog?.show();
+    }
+
+    function selectWorkspace(name) {
+        if (name === selectedWorkspace ||
+            sessionToken === null ||
+            currentInvestigator === null ||
+            profileUI.workspace.hidden ||
+            exitPending) {
+            return;
+        }
+
+        if (incidentCatalog?.isCreationPending() ||
+            incidentCatalog?.hasUnresolvedEdits() ||
+            huntWorkspace?.isPending()) {
+            window.alert("Resolve pending investigation changes first.");
+            return;
+        }
+
+        if (huntWorkspace?.hasUnresolvedEdits() &&
+            !window.confirm("Discard unfinished threat hunting changes?")) {
+            return;
+        }
+
+        if (name === "hunts" && !huntWorkspace) {
+            window.alert("Threat hunting workspace unavailable.");
+            return;
+        }
+
+        selectedWorkspace = name;
+
+        void showSelectedWorkspace();
+    }
+
+    if (typeof window.createHuntWorkspace === "function") {
+        try {
+            huntWorkspace = window.createHuntWorkspace(
+                async (path, method, payload) => {
+                    if (sessionToken === null ||
+                        currentInvestigator === null ||
+                        profileUI.workspace.hidden ||
+                        selectedWorkspace !== "hunts") {
+                        throw new Error("Hunt session unavailable");
+                    }
+
+                    const allowed =
+                        (method === "POST" &&
+                            /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/intelligence\/import$/.test(path)) ||
+                        (path === "/api/hunts" &&
+                            ["GET", "POST"].includes(method)) ||
+                        (method === "GET" &&
+                            /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(path));
+
+                    if (!allowed) {
+                        throw new Error("Invalid hunt request");
+                    }
+
+                    return profileRequest(path, method, payload);
+                },
+                offerSessionRecovery
+            );
+        } catch {
+            huntWorkspace = null;
+        }
+    }
+
+    if (workspaceNavigation.hunts) {
+        workspaceNavigation.hunts.disabled = !huntWorkspace;
+
+        workspaceNavigation.hunts.addEventListener(
+            "click", () => selectWorkspace("hunts")
+        );
+    }
+
+    workspaceNavigation.incidents?.addEventListener(
+        "click", () => selectWorkspace("incidents")
+    );
 
     authenticate();
 })();

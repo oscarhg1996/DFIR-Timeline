@@ -99,15 +99,30 @@ func TestApplyImportPreservesHunt(t *testing.T) {
 	}
 }
 
-func TestImportRejectsOverwrite(t *testing.T) {
+func TestImportPreservesExistingIntelligence(t *testing.T) {
 	record := testHunt(t)
 
 	record.Intelligence.Summary = "Existing intelligence"
 
-	_, err := ApplyImport(record, testImport(t))
+	updated, err := ApplyImport(record, testImport(t))
 
-	if !errors.Is(err, ErrExistingIntelligence) {
-		t.Fatalf("expected overwrite rejection, got %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(
+		updated.Intelligence.Summary,
+		"Existing intelligence",
+	) {
+		t.Fatal("existing intelligence was lost")
+	}
+
+	if len(updated.Intelligence.IOCs) != 2 {
+		t.Fatal("additional intelligence was not imported")
+	}
+
+	if record.Intelligence.Summary != "Existing intelligence" {
+		t.Fatal("original record was modified")
 	}
 }
 
