@@ -169,7 +169,24 @@ func (h Hunt) Validate() error {
 
 	seen := make(map[string]bool)
 
+	evidenceSeen := make(map[string]bool)
+
 	for _, activity := range h.Activities {
+		if len(activity.Evidence) > MaxEvidencePerActivity {
+			return ErrInvalidEvidence
+		}
+
+		for _, attachment := range activity.Evidence {
+			if err := attachment.Validate(); err != nil {
+				return err
+			}
+
+			if evidenceSeen[attachment.ID] {
+				return ErrInvalidEvidence
+			}
+
+			evidenceSeen[attachment.ID] = true
+		}
 		if err := activity.Validate(); err != nil {
 			return err
 		}

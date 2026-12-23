@@ -106,6 +106,7 @@ type Activity struct {
 	SearchEnd     *time.Time     `json:"search_end,omitempty"`
 	ExecutedAt    *time.Time     `json:"executed_at,omitempty"`
 	ResultCount   *uint64        `json:"result_count,omitempty"`
+	Evidence      []Evidence     `json:"evidence,omitempty"`
 	Findings      string         `json:"findings"`
 	Limitations   string         `json:"limitations"`
 	CreatedAt     time.Time      `json:"created_at"`

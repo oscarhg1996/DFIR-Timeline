@@ -2189,3 +2189,54 @@ button.hunt-metric:focus-visible {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+/* Hunt investigation history */
+
+.hunt-tabs {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.hunt-history-warning {
+    color: #fbbf24;
+    border-left: 3px solid #d97706;
+    padding: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+#hunt-history-panel {
+    overflow-wrap: anywhere;
+}
+
+#hunt-history-panel details {
+    margin-top: 0.75rem;
+}
+
+@media (max-width: 1000px) {
+    .hunt-tabs {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .hunt-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+/* Hunt supporting evidence */
+
+.hunt-evidence-panel {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid #334155;
+    overflow-wrap: anywhere;
+}
+
+.hunt-evidence-panel .hunt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.hunt-evidence-panel .hunt-intelligence-entry {
+    margin-bottom: 0.75rem;
+}

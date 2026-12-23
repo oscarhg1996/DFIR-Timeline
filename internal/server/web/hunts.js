@@ -56,7 +56,7 @@
         let selectedTab = "overview";
 
         const tabs = Object.fromEntries(
-            ["overview", "intelligence", "activities", "assessment", "presenter"]
+            ["overview", "intelligence", "activities", "assessment", "presenter", "history"]
                 .map(name => [
                     name,
                     {

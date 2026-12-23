@@ -180,6 +180,8 @@ func (s *Store) UpdateActivity(
 			return Hunt{}, err
 		}
 
+		updated.Evidence = current.Evidence
+
 		record.Activities[index] = updated
 
 		return s.Update(record)

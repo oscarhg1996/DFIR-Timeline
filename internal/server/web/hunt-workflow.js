@@ -236,6 +236,324 @@
             exportPanel,            reportContent
         );
 
+        const history = document.getElementById("hunt-history-panel");
+
+        if (!history) {
+            throw new Error("Hunt history panel unavailable");
+        }
+
+        history.replaceChildren();
+
+        const historyStatus = el("p", "", "muted");
+        historyStatus.setAttribute("role", "status");
+
+        const historyContent = el("div");
+
+        const historyRefresh = btn(
+            "Refresh History",
+            refreshHistory,
+            true
+        );
+
+        const historyHeading = el(
+            "div", undefined, "hunt-bank-header"
+        );
+
+        historyHeading.append(
+            el("h3", "Investigation History"),
+            historyRefresh
+        );
+
+        history.append(
+            historyHeading,
+            el(
+                "p",
+                "Review saved revisions and recorded changes. Restoring a historical snapshot creates a new revision.",
+                "muted"
+            ),
+            historyStatus,
+            historyContent
+        );
+
+        const auditLabels = {
+            hunt_created: "Hunt created",
+            hunt_updated: "Hunt updated",
+            metadata_updated: "Hunt details updated",
+            intelligence_updated: "Intelligence updated",
+            intelligence_imported: "Intelligence imported",
+            activity_created: "Activity created",
+            activity_updated: "Activity updated",
+            activity_completed: "Activity completed",
+            assessment_updated: "Assessment updated",
+            revision_restored: "Historical revision restored",
+            evidence_attached: "Evidence attached",
+            evidence_removed: "Evidence association removed"
+        };
+
+        function refreshHistory() {
+            if (!record || pending) return;
+
+            const identifier = record.hunt_id;
+
+            historyContent.replaceChildren();
+
+            void options.execute(async current => {
+                historyStatus.textContent =
+                    "Loading investigation history...";
+
+                const response = await options.request(
+                    "/api/hunts/" + identifier + "/history",
+                    "GET"
+                );
+
+                if (!current()) return;
+
+                if (response.status === 409) {
+                    historyStatus.textContent =
+                        "The hunt changed. Reopen it before reviewing history.";
+                    return;
+                }
+
+                const data = await options.checkedJSON(
+                    response, current, 200
+                );
+
+                if (!data || !current()) return;
+
+                if (
+                    record.hunt_id !== identifier ||
+                    data.revision !== record.revision ||
+                    !Array.isArray(data.snapshots) ||
+                    !Array.isArray(data.audit) ||
+                    !Array.isArray(data.warnings)
+                ) {
+                    historyStatus.textContent =
+                        "History changed or is unavailable. Reopen the hunt.";
+                    return;
+                }
+
+                renderHistory(data);
+
+                historyStatus.textContent =
+                    "Investigation history loaded.";
+
+            }, "Unable to load investigation history.");
+        }
+
+        function renderHistory(data) {
+            historyContent.replaceChildren();
+
+            const metrics = el(
+                "div", undefined, "hunt-activity-metrics"
+            );
+
+            metric(metrics, "Current Revision", data.revision);
+
+            metric(
+                metrics,
+                "Recovery Points",
+                data.snapshots.filter(
+                    item => item.valid &&
+                        item.revision < data.revision
+                ).length
+            );
+
+            metric(metrics, "Audit Entries", data.audit.length);
+
+            historyContent.append(metrics);
+
+            for (const warning of data.warnings) {
+                const notice = el(
+                    "p", warning, "hunt-history-warning"
+                );
+
+                notice.setAttribute("role", "status");
+                historyContent.append(notice);
+            }
+
+            const recoveryPanel = el(
+                "section", undefined, "hunt-panel"
+            );
+
+            recoveryPanel.append(
+                el("h4", "Available Recovery Points")
+            );
+
+            if (!data.snapshots.length) {
+                recoveryPanel.append(el(
+                    "p", "No historical revisions available.", "muted"
+                ));
+            }
+
+            for (const snapshot of data.snapshots) {
+                const card = el(
+                    "section", undefined, "hunt-intelligence-entry"
+                );
+
+                if (!snapshot.valid) {
+                    card.append(
+                        el("h4", "Invalid recovery snapshot"),
+                        el(
+                            "p",
+                            "Preserved for manual recovery review.",
+                            "muted"
+                        )
+                    );
+
+                    paragraph(card, "File", snapshot.filename);
+                    recoveryPanel.append(card);
+                    continue;
+                }
+
+                const heading = el(
+                    "div", undefined, "hunt-bank-header"
+                );
+
+                heading.append(el(
+                    "h4", "Revision " + snapshot.revision
+                ));
+
+                const restoreButton = btn(
+                    "Restore",
+                    () => restoreHistory(snapshot)
+                );
+
+                restoreButton.disabled =
+                    pending ||
+                    !Number.isSafeInteger(snapshot.revision) ||
+                    snapshot.revision >= record.revision;
+
+                restoreButton.classList.add(
+                    "hunt-restore-button"
+                );
+
+                heading.append(restoreButton);
+                card.append(heading);
+
+                paragraph(card, "Saved (UTC)", snapshot.saved_at);
+
+                const details = el("details");
+                details.append(el("summary", "Snapshot integrity"));
+
+                paragraph(details, "SHA-256", snapshot.sha256);
+                paragraph(details, "File", snapshot.filename);
+
+                card.append(details);
+                recoveryPanel.append(card);
+            }
+
+            const auditPanel = el(
+                "section", undefined, "hunt-panel"
+            );
+
+            auditPanel.append(el("h4", "Audit History"));
+
+            if (!data.audit.length) {
+                auditPanel.append(el(
+                    "p", "No recorded audit entries.", "muted"
+                ));
+            }
+
+            // Avoid rendering an unbounded number of DOM elements.
+            const recent = [...data.audit].reverse().slice(0, 250);
+
+            if (data.audit.length > recent.length) {
+                auditPanel.append(el(
+                    "p",
+                    "Showing the most recent 250 audit entries.",
+                    "muted"
+                ));
+            }
+
+            for (const entry of recent) {
+                const card = el(
+                    "section", undefined, "hunt-intelligence-entry"
+                );
+
+                card.append(el(
+                    "h4",
+                    auditLabels[entry.action] || entry.action
+                ));
+
+                paragraph(card, "Revision", entry.revision);
+                paragraph(card, "Timestamp (UTC)", entry.timestamp);
+                paragraph(card, "Investigator", entry.investigator);
+
+                if (entry.activity_id) {
+                    paragraph(card, "Activity ID", entry.activity_id);
+                }
+
+                if (entry.restored_from) {
+                    paragraph(
+                        card,
+                        "Restored From Revision",
+                        entry.restored_from
+                    );
+                }
+
+                auditPanel.append(card);
+            }
+
+            historyContent.append(recoveryPanel, auditPanel);
+        }
+
+        function restoreHistory(snapshot) {
+            if (!record || pending || !snapshot.valid) return;
+
+            if (editing || options.intelligenceHasEdits()) {
+                historyStatus.textContent =
+                    "Save or cancel unfinished edits before restoring.";
+                return;
+            }
+
+            if (!window.confirm(
+                "Restore revision " + snapshot.revision +
+                "? This replaces the current investigation content " +
+                "with the historical snapshot and creates a new revision. " +
+                "Your current revision will be preserved for recovery."
+            )) {
+                return;
+            }
+
+            const identifier = record.hunt_id;
+            const revision = record.revision;
+
+            void options.execute(async current => {
+                const response = await options.request(
+                    "/api/hunts/" + identifier + "/history/restore",
+                    "POST",
+                    {
+                        revision,
+                        restore: {
+                            confirm: true,
+                            target_revision: snapshot.revision,
+                            sha256: snapshot.sha256
+                        }
+                    }
+                );
+
+                if (!current()) return;
+
+                if (response.status === 409) {
+                    historyStatus.textContent =
+                        "Revision or snapshot conflict. Reopen the hunt before retrying.";
+                    return;
+                }
+
+                const saved = await options.checkedJSON(
+                    response, current, 200
+                );
+
+                if (!saved || !current()) return;
+
+                options.onSaved(saved, identifier);
+
+                historyStatus.textContent =
+                    "Historical revision restored. Refresh History to review the new revision.";
+
+            }, "Restoration could not be confirmed. Reopen the hunt before retrying.");
+        }
+
         const assessmentFields = [
             ["executive_summary", "Executive Summary", "textarea", 20000],
             ["conclusion", "Conclusion", "textarea", 20000],
@@ -402,7 +720,7 @@
 
                 add(
                     "category", "Category", "suggestions",
-                    data.category, 250,
+                    data.category, 100,
                     customOptions(categories, "category"), true
                 );
 
@@ -419,7 +737,7 @@
 
                 add(
                     "query_language", "Query Language", "suggestions",
-                    data.query_language, 100,
+                    data.query_language, 50,
                     customOptions(languages, "query_language")
                 );
 
@@ -975,6 +1293,9 @@
         }
 
         function render(saved) {
+            historyContent.replaceChildren();
+            historyStatus.textContent =
+                "Select Refresh History to review saved revisions.";
             record = saved;
             renderActivities();
             renderAssessment();
@@ -982,6 +1303,9 @@
         }
 
         function reset() {
+            historyContent.replaceChildren();
+            historyStatus.textContent = "";
+            historyRefresh.disabled = false;
             closeEditor();
 
             record = null;
@@ -1008,6 +1332,24 @@
             hasUnresolvedEdits: () => editing !== null,
             setPending(value) {
                 pending = value;
+
+                historyRefresh.disabled = value;
+
+                for (const button of historyContent.querySelectorAll(
+                    ".hunt-restore-button"
+                )) {
+                    // Restore controls are rendered against a saved
+                    // revision and cannot run during another operation.
+                    if (value) {
+                        button.dataset.previousDisabled =
+                            String(button.disabled);
+
+                        button.disabled = true;
+                    } else {
+                        button.disabled =
+                            button.dataset.previousDisabled === "true";
+                    }
+                }
 
                 executiveExport.disabled = value;
                 technicalExport.disabled = value;

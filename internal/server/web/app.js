@@ -795,7 +795,13 @@
             referrerPolicy: "same-origin",
             signal: AbortSignal.timeout(
                 method === "POST" &&
-                /^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/export\/pdf$/.test(path)
+                /^\/api\/hunts\/[0-9a-f-]{36}\/activities\/[0-9a-f-]{36}\/evidence(?:\/[0-9a-f-]{36}\/(?:verify|download|remove))?$/.test(path)
+                    ? 190000 :
+                method === "POST" &&
+                (
+                    /^\/api\/incidents\/[0-9a-f-]{36}\/timeline\/export\/pdf$/.test(path) ||
+                    /^\/api\/hunts\/[0-9a-f-]{36}\/export\/pdf$/.test(path)
+                )
                     ? 50000
                     : 10000
             ),
@@ -1861,6 +1867,12 @@
                             /^\/api\/hunts\/[0-9a-f-]{36}\/activities\/[0-9a-f-]{36}$/.test(path)) ||
                         (method === "POST" &&
                             /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/export\/pdf$/.test(path)) ||
+                        (method === "GET" &&
+                            /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/history$/.test(path)) ||
+                        (method === "POST" &&
+                            /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/history\/restore$/.test(path)) ||
+                        (method === "POST" &&
+                            /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/activities\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/evidence(?:\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:verify|download|remove))?$/.test(path)) ||
                         (path === "/api/hunts" &&
                             ["GET", "POST"].includes(method)) ||
                         (method === "GET" &&

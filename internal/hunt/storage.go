@@ -142,7 +142,15 @@ func (s *Store) Create(record Hunt) error {
 		}
 	}
 
-	return writeExclusive(root, "hunt.json", data)
+	if err := writeExclusive(root, "hunt.json", data); err != nil {
+		return err
+	}
+
+	// The authoritative hunt already exists. Audit failure
+	// must not incorrectly report that creation failed.
+	_ = appendAudit(root, record, "hunt_created", "", 0)
+
+	return nil
 }
 
 func (s *Store) openHuntRoot(id string) (*os.Root, error) {
@@ -286,8 +294,25 @@ func (s *Store) List() ([]Hunt, error) {
 // Update replaces a record only when its revision is current.
 // Application-generated identity and creation time are preserved.
 func (s *Store) Update(record Hunt) (Hunt, error) {
+	return s.UpdateWithAction(record, "")
+}
+
+func (s *Store) UpdateWithAction(
+	record Hunt,
+	action string,
+) (Hunt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	return s.updateLocked(record, action, "", 0)
+}
+
+func (s *Store) updateLocked(
+	record Hunt,
+	action string,
+	activityID string,
+	restoredFrom uint64,
+) (Hunt, error) {
 
 	if s.closed {
 		return Hunt{}, ErrStoreClosed
@@ -312,6 +337,11 @@ func (s *Store) Update(record Hunt) (Hunt, error) {
 		return Hunt{}, ErrRevisionConflict
 	}
 
+	if action == "" {
+		action, activityID = classifyHuntUpdate(current, record)
+	}
+
+	record.Metadata.Investigator = current.Metadata.Investigator
 	record.SchemaVersion = current.SchemaVersion
 	record.CreatedAt = current.CreatedAt
 	record.Revision = current.Revision + 1
@@ -333,6 +363,10 @@ func (s *Store) Update(record Hunt) (Hunt, error) {
 		return Hunt{}, err
 	}
 
+	if err := preserveRevision(root, current); err != nil {
+		return Hunt{}, err
+	}
+
 	temporaryName := ".pending-" + identifier + ".json"
 
 	if err := writeExclusive(
@@ -347,6 +381,14 @@ func (s *Store) Update(record Hunt) (Hunt, error) {
 	); err != nil {
 		return Hunt{}, err
 	}
+
+	// Post-commit maintenance cannot undo a successful save.
+	// Retention failures preserve recovery files.
+	_ = appendAudit(
+		root, record, action, activityID, restoredFrom,
+	)
+
+	_ = enforceRecoveryRetention(root, record)
 
 	return record, nil
 }

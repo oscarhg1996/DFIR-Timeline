@@ -302,6 +302,23 @@ func buildHuntReport(
 			field("Limitations", activity.Limitations)
 
 			if mode == HuntReportTechnical {
+				subheading("Supporting Evidence")
+
+				if len(activity.Evidence) == 0 {
+					body("No supporting evidence attached.")
+				}
+
+				for _, attachment := range activity.Evidence {
+					field("Filename", attachment.OriginalName)
+					field("Evidence ID", attachment.ID)
+					field("Size (bytes)", fmt.Sprint(attachment.Size))
+					field("SHA-256", attachment.SHA256)
+					field(
+						"Attached (UTC)",
+						attachment.AttachedAt.UTC().Format(time.RFC3339Nano),
+					)
+				}
+
 				field("Query language", activity.QueryLanguage)
 
 				subheading("Hunting Query")
