@@ -165,6 +165,7 @@ func loadHuntForMutation(
 }
 
 func persistHuntMutation(
+	r *http.Request,
 	w http.ResponseWriter,
 	store *hunt.Store,
 	record hunt.Hunt,
@@ -178,7 +179,7 @@ func persistHuntMutation(
 		return
 	}
 
-	updated, err := store.Update(record)
+	updated, err := store.Update(record, huntCommitGuard(r))
 
 	if err != nil {
 		writeHuntStoreError(w, err)
@@ -227,7 +228,7 @@ func registerHuntMutations(
 			record.Metadata.Scope = input.Scope
 			record.Metadata.Status = input.Status
 
-			persistHuntMutation(w, store, record)
+			persistHuntMutation(r, w, store, record)
 		}),
 	)
 
@@ -270,7 +271,7 @@ func registerHuntMutations(
 			}
 
 			updated, err := store.ImportIntelligence(
-				r.PathValue("id"), revision, imported,
+				r.PathValue("id"), revision, imported, huntCommitGuard(r),
 			)
 
 			// Additional intelligence imports are supported.
@@ -310,7 +311,7 @@ func registerHuntMutations(
 
 			record.Intelligence = input
 
-			persistHuntMutation(w, store, record)
+			persistHuntMutation(r, w, store, record)
 		}),
 	)
 
@@ -336,7 +337,7 @@ func registerHuntMutations(
 			}
 
 			updated, err := store.AddActivity(
-				r.PathValue("id"), revision, input,
+				r.PathValue("id"), revision, input, huntCommitGuard(r),
 			)
 
 			if err != nil {
@@ -375,7 +376,7 @@ func registerHuntMutations(
 				r.PathValue("id"),
 				revision,
 				r.PathValue("activityId"),
-				input,
+				input, huntCommitGuard(r),
 			)
 
 			if err != nil {
@@ -413,7 +414,7 @@ func registerHuntMutations(
 
 			record.Assessment = input
 
-			persistHuntMutation(w, store, record)
+			persistHuntMutation(r, w, store, record)
 		}),
 	)
 }

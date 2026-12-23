@@ -141,7 +141,7 @@ func ApplyImport(
 func (s *Store) ImportIntelligence(
 	id string,
 	revision uint64,
-	imported IntelligenceImport,
+	imported IntelligenceImport, guards ...EvidenceCommitGuard,
 ) (Hunt, error) {
 	record, err := s.Get(id)
 
@@ -159,5 +159,5 @@ func (s *Store) ImportIntelligence(
 		return Hunt{}, err
 	}
 
-	return s.Update(updated)
+	return s.UpdateWithAction(updated, "intelligence_imported", guards...)
 }

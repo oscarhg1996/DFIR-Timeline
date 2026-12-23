@@ -1,13 +1,32 @@
 package server
 
 import (
+	"context"
+
 	"errors"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"net/http"
 	"time"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/hunt"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 )
+
+type huntCommitGuardKey struct{}
+
+func huntCommitGuard(r *http.Request) hunt.EvidenceCommitGuard {
+	guard, ok := r.Context().Value(
+		huntCommitGuardKey{},
+	).(hunt.EvidenceCommitGuard)
+
+	if !ok || guard == nil {
+		return func(func() error) error {
+			return incident.ErrEvidenceAccessExpired
+		}
+	}
+
+	return guard
+}
 
 type huntCreateRequest struct {
 	Title      string `json:"title"`
@@ -54,6 +73,21 @@ func writeHuntStoreError(
 			w, http.StatusNotFound,
 			"hunt_not_found",
 			"Requested hunt or activity was not found",
+		)
+
+	case errors.Is(err, incident.ErrEvidenceAccessExpired):
+		writeHuntError(
+			w, http.StatusUnauthorized,
+			"session_expired",
+			"Investigator authorization expired before the save.",
+		)
+
+	case errors.Is(err, context.Canceled),
+		errors.Is(err, context.DeadlineExceeded):
+		writeHuntError(
+			w, http.StatusRequestTimeout,
+			"request_cancelled",
+			"The operation was cancelled before persistence.",
 		)
 
 	case errors.Is(err, hunt.ErrRevisionConflict):
@@ -152,6 +186,29 @@ func registerHuntRoutes(
 						)
 					}
 					return
+				}
+
+				if mutation {
+					token, valid := extractBearerToken(r)
+
+					if !valid {
+						writeHuntStoreError(
+							w, incident.ErrEvidenceAccessExpired,
+						)
+						return
+					}
+
+					guard := hunt.EvidenceCommitGuard(
+						func(commit func() error) error {
+							return manager.commitEvidence(
+								r.Context(), token, commit,
+							)
+						},
+					)
+
+					r = r.WithContext(context.WithValue(
+						r.Context(), huntCommitGuardKey{}, guard,
+					))
 				}
 
 				handler.ServeHTTP(w, r)
@@ -274,7 +331,7 @@ func registerHuntRoutes(
 				return
 			}
 
-			if err := store.Create(record); err != nil {
+			if err := store.Create(record, huntCommitGuard(r)); err != nil {
 				writeHuntStoreError(w, err)
 				return
 			}

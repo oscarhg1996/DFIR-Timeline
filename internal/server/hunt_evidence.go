@@ -33,6 +33,13 @@ func writeHuntEvidenceError(
 			"Evidence exceeds the permitted file size.",
 		)
 
+	case errors.Is(err, hunt.ErrEvidenceQuota):
+		writeHuntError(
+			w, http.StatusRequestEntityTooLarge,
+			"evidence_quota_exceeded",
+			"This hunt has reached its evidence storage limit.",
+		)
+
 	case errors.Is(err, hunt.ErrInvalidEvidence):
 
 		invalidHuntRequest(w)

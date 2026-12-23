@@ -129,7 +129,19 @@
 
         for (const [name, tab] of Object.entries(tabs)) {
             tab.button.addEventListener("click", () => {
-                if (!pending) showTab(name);
+                if (pending || name === selectedTab) return;
+
+                if (
+                    intelligenceUI.hasUnresolvedEdits() ||
+                    workflowUI.hasUnresolvedEdits()
+                ) {
+                    window.alert(
+                        "Save or cancel the open editor or import before switching tabs."
+                    );
+                    return;
+                }
+
+                showTab(name);
             });
         }
 
@@ -455,6 +467,14 @@
         function openIntelligenceBank(identifier) {
             if (!record || pending) return;
 
+            if (
+                intelligenceUI.hasUnresolvedEdits() ||
+                workflowUI.hasUnresolvedEdits()
+            ) {
+                window.alert("Save or cancel unfinished changes first.");
+                return;
+            }
+
             showTab("intelligence");
 
             const section =
@@ -489,6 +509,14 @@
                 "hunt-metric-" + metric
             ).addEventListener("click", () => {
                 if (!record || pending) return;
+
+                if (
+                    intelligenceUI.hasUnresolvedEdits() ||
+                    workflowUI.hasUnresolvedEdits()
+                ) {
+                    window.alert("Save or cancel unfinished changes first.");
+                    return;
+                }
 
                 showTab("activities");
                 workflowUI.filterActivities(metric);

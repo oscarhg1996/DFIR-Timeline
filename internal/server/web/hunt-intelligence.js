@@ -829,7 +829,7 @@ renderCollection(
             setPending,
             hasUnresolvedEdits: () =>
                 rawImport !== null ||
-                editor?.isDirty() === true
+                editor?.isOpen() === true
         });
     }
 

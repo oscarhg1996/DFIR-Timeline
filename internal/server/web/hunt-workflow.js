@@ -419,7 +419,6 @@
                 );
 
                 restoreButton.disabled =
-                    pending ||
                     !Number.isSafeInteger(snapshot.revision) ||
                     snapshot.revision >= record.revision;
 
@@ -762,6 +761,7 @@
                     };
 
                     add(name, label, "datetime-local", value);
+                    initialTimes[name].displayed = inputs[name].value;
                 }
 
                 add(
@@ -852,7 +852,7 @@
 
                         payload[name] = value === original.displayed
                             ? original.original
-                            : value ? value + "Z" : null;
+                            : value ? new Date(value + "Z").toISOString() : null;
                     }
 
                     const count = inputs.result_count.value;
@@ -1037,7 +1037,7 @@
 
                 if (response.status === 413) {
                     activityStatus.textContent =
-                        "The selected file exceeds the evidence limit.";
+                        "Evidence exceeds the individual file or cumulative hunt storage limit.";
                     return;
                 }
 

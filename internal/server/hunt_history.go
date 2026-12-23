@@ -43,10 +43,10 @@ func registerHuntHistoryRoutes(
 				return
 			}
 
-			audit, err := store.ListAudit(identifier)
-			if err != nil {
-				writeHuntStoreError(w, err)
-				return
+			audit, auditErr := store.ListAudit(identifier)
+
+			if auditErr != nil {
+				audit = make([]hunt.AuditEntry, 0)
 			}
 
 			latest, err := store.Get(identifier)
@@ -63,6 +63,21 @@ func registerHuntHistoryRoutes(
 			}
 
 			warnings := make([]string, 0)
+
+			pendingCount, pendingErr :=
+				store.PendingSaveCount(identifier)
+
+			if pendingErr != nil {
+				warnings = append(
+					warnings,
+					"Unable to inspect interrupted saves.",
+				)
+			} else if pendingCount > 0 {
+				warnings = append(
+					warnings,
+					"Interrupted save files are present. Recovery material has been preserved for manual review.",
+				)
+			}
 
 			validSnapshots := 0
 
@@ -90,7 +105,12 @@ func registerHuntHistoryRoutes(
 				)
 			}
 
-			if len(audit) == 0 {
+			if auditErr != nil {
+				warnings = append(
+					warnings,
+					"Audit history is unreadable or incomplete. Recovery snapshots remain available. Preserve the audit file for manual review.",
+				)
+			} else if len(audit) == 0 {
 				warnings = append(
 					warnings,
 					"No audit entries are available. This hunt may predate audit logging.",
@@ -162,7 +182,7 @@ func registerHuntHistoryRoutes(
 				r.PathValue("id"),
 				revision,
 				input.TargetRevision,
-				input.SHA256,
+				input.SHA256, huntCommitGuard(r),
 			)
 
 			switch {
@@ -171,6 +191,13 @@ func registerHuntHistoryRoutes(
 					w, http.StatusNotFound,
 					"snapshot_not_found",
 					"Recovery snapshot was not found.",
+				)
+
+			case errors.Is(err, hunt.ErrEvidenceIntegrity):
+				writeHuntError(
+					w, http.StatusConflict,
+					"evidence_integrity_failed",
+					"Restoration blocked because historical evidence is missing or failed integrity verification.",
 				)
 
 			case errors.Is(err, hunt.ErrRecoveryConflict):

@@ -110,7 +110,7 @@ func NewActivity(input ActivityInput) (Activity, error) {
 func (s *Store) AddActivity(
 	huntID string,
 	revision uint64,
-	input ActivityInput,
+	input ActivityInput, guards ...EvidenceCommitGuard,
 ) (Hunt, error) {
 	record, err := s.Get(huntID)
 
@@ -133,7 +133,7 @@ func (s *Store) AddActivity(
 		activity,
 	)
 
-	return s.Update(record)
+	return s.Update(record, guards...)
 }
 
 // UpdateActivity preserves the original activity identity
@@ -142,7 +142,7 @@ func (s *Store) UpdateActivity(
 	huntID string,
 	revision uint64,
 	activityID string,
-	input ActivityInput,
+	input ActivityInput, guards ...EvidenceCommitGuard,
 ) (Hunt, error) {
 	if !idPattern.MatchString(activityID) {
 		return Hunt{}, ErrActivityNotFound
@@ -184,7 +184,7 @@ func (s *Store) UpdateActivity(
 
 		record.Activities[index] = updated
 
-		return s.Update(record)
+		return s.Update(record, guards...)
 	}
 
 	return Hunt{}, ErrActivityNotFound

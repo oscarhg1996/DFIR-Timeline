@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -98,9 +99,34 @@ func writeExclusive(
 	return errors.Join(writeErr, syncErr, closeErr)
 }
 
-func (s *Store) Create(record Hunt) error {
+func runCommitGuard(
+	guards []EvidenceCommitGuard,
+	commit func() error,
+) error {
+	if len(guards) == 0 {
+		return commit()
+	}
+
+	if len(guards) != 1 || guards[0] == nil {
+		return ErrInvalidStorage
+	}
+
+	return guards[0](commit)
+}
+
+func (s *Store) Create(
+	record Hunt,
+	guards ...EvidenceCommitGuard,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	return runCommitGuard(guards, func() error {
+		return s.createLocked(record)
+	})
+}
+
+func (s *Store) createLocked(record Hunt) error {
 
 	if s.closed {
 		return ErrStoreClosed
@@ -148,7 +174,11 @@ func (s *Store) Create(record Hunt) error {
 
 	// The authoritative hunt already exists. Audit failure
 	// must not incorrectly report that creation failed.
-	_ = appendAudit(root, record, "hunt_created", "", 0)
+	if err := appendAudit(
+		root, record, "hunt_created", "", 0,
+	); err != nil {
+		log.Print("Hunt saved, but audit maintenance failed.")
+	}
 
 	return nil
 }
@@ -173,7 +203,7 @@ func (s *Store) openHuntRoot(id string) (*os.Root, error) {
 		return nil, ErrInvalidStorage
 	}
 
-	return s.root.OpenRoot(id)
+	return openCheckedDirectory(s.root, id)
 }
 
 func readHunt(root *os.Root, id string) (Hunt, error) {
@@ -194,6 +224,15 @@ func readHunt(root *os.Root, id string) (Hunt, error) {
 	}
 
 	defer file.Close()
+
+	actual, err := file.Stat()
+
+	if err != nil ||
+		!actual.Mode().IsRegular() ||
+		!os.SameFile(info, actual) ||
+		actual.Size() > MaxHuntFileSize {
+		return Hunt{}, ErrInvalidStorage
+	}
 
 	record, err := Decode(file)
 
@@ -293,18 +332,37 @@ func (s *Store) List() ([]Hunt, error) {
 
 // Update replaces a record only when its revision is current.
 // Application-generated identity and creation time are preserved.
-func (s *Store) Update(record Hunt) (Hunt, error) {
-	return s.UpdateWithAction(record, "")
+func (s *Store) Update(
+	record Hunt,
+	guards ...EvidenceCommitGuard,
+) (Hunt, error) {
+	return s.UpdateWithAction(record, "", guards...)
 }
 
 func (s *Store) UpdateWithAction(
 	record Hunt,
-	action string,
+	action string, guards ...EvidenceCommitGuard,
 ) (Hunt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.updateLocked(record, action, "", 0)
+	var saved Hunt
+
+	err := runCommitGuard(guards, func() error {
+		var commitErr error
+
+		saved, commitErr = s.updateLocked(
+			record, action, "", 0,
+		)
+
+		return commitErr
+	})
+
+	if err != nil {
+		return Hunt{}, err
+	}
+
+	return saved, nil
 }
 
 func (s *Store) updateLocked(
@@ -384,11 +442,15 @@ func (s *Store) updateLocked(
 
 	// Post-commit maintenance cannot undo a successful save.
 	// Retention failures preserve recovery files.
-	_ = appendAudit(
+	if err := appendAudit(
 		root, record, action, activityID, restoredFrom,
-	)
+	); err != nil {
+		log.Print("Hunt saved, but audit maintenance failed.")
+	}
 
-	_ = enforceRecoveryRetention(root, record)
+	if err := enforceRecoveryRetention(root, record); err != nil {
+		log.Print("Hunt saved, but recovery retention was incomplete.")
+	}
 
 	return record, nil
 }

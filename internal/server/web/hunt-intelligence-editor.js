@@ -785,7 +785,7 @@
             if (removesEntries &&
                 !window.confirm(
                     "This edit removes saved intelligence entries. " +
-                    "Historical recovery is not yet available. Continue?"
+                    "The previous revision will be preserved within the recovery retention limit. Continue?"
                 )) {
                 return;
             }

@@ -14,6 +14,66 @@ import (
 
 const MaxEvidenceSize = 25 * 1024 * 1024
 const MaxEvidencePerActivity = 20
+const MaxHuntEvidenceBytes int64 = 1024 * 1024 * 1024
+const MaxHuntEvidenceFiles = 4096
+
+var ErrEvidenceQuota = errors.New("hunt evidence quota exceeded")
+
+func checkEvidenceQuota(root *os.Root, incoming int64) error {
+	directory, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+
+	var total int64
+	var count int
+
+	for {
+		entries, readErr := directory.ReadDir(128)
+
+		for _, entry := range entries {
+			count++
+
+			if count >= MaxHuntEvidenceFiles {
+				return ErrEvidenceQuota
+			}
+
+			info, err := root.Lstat(entry.Name())
+			if err != nil {
+				return err
+			}
+
+			if !info.Mode().IsRegular() {
+				return ErrInvalidStorage
+			}
+
+			size := info.Size()
+
+			if size < 0 ||
+				size > MaxHuntEvidenceBytes-total {
+				return ErrEvidenceQuota
+			}
+
+			total += size
+		}
+
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+
+		if readErr != nil {
+			return readErr
+		}
+	}
+
+	if incoming < 0 ||
+		incoming > MaxHuntEvidenceBytes-total {
+		return ErrEvidenceQuota
+	}
+
+	return nil
+}
 
 var (
 	ErrInvalidEvidence   = errors.New("invalid hunt evidence")
@@ -240,6 +300,12 @@ func (s *Store) AttachEvidence(
 	}
 
 	defer evidence.Close()
+
+	if err := checkEvidenceQuota(
+		evidence, int64(len(data)),
+	); err != nil {
+		return Hunt{}, err
+	}
 
 	if err := writeExclusive(
 		evidence,

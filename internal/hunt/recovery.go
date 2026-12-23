@@ -359,7 +359,7 @@ func (s *Store) RestoreRevision(
 	identifier string,
 	expectedRevision uint64,
 	targetRevision uint64,
-	expectedSHA256 string,
+	expectedSHA256 string, guards ...EvidenceCommitGuard,
 ) (Hunt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -419,14 +419,79 @@ func (s *Store) RestoreRevision(
 		return Hunt{}, ErrRecoveryConflict
 	}
 
+	for _, activity := range restored.Activities {
+		for _, attachment := range activity.Evidence {
+			if _, err := readVerifiedEvidence(
+				root, attachment,
+			); err != nil {
+				return Hunt{}, ErrEvidenceIntegrity
+			}
+		}
+	}
+
 	restored.Revision = current.Revision
 	restored.Metadata.Investigator =
 		current.Metadata.Investigator
 
-	return s.updateLocked(
-		restored,
-		"revision_restored",
-		"",
-		targetRevision,
-	)
+	var saved Hunt
+
+	err = runCommitGuard(guards, func() error {
+		var commitErr error
+
+		saved, commitErr = s.updateLocked(
+			restored, "revision_restored", "",
+			targetRevision,
+		)
+
+		return commitErr
+	})
+
+	if err != nil {
+		return Hunt{}, err
+	}
+
+	return saved, nil
+}
+
+// PendingSaveCount reports retained interrupted save files.
+// It does not modify or remove any recovery material.
+func (s *Store) PendingSaveCount(identifier string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.closed {
+		return 0, ErrStoreClosed
+	}
+
+	root, err := s.openHuntRoot(identifier)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+
+	directory, err := root.Open(".")
+	if err != nil {
+		return 0, err
+	}
+	defer directory.Close()
+
+	count := 0
+
+	for {
+		entries, readErr := directory.ReadDir(128)
+
+		for _, entry := range entries {
+			if pendingPattern.MatchString(entry.Name()) {
+				count++
+			}
+		}
+
+		if errors.Is(readErr, io.EOF) {
+			return count, nil
+		}
+
+		if readErr != nil {
+			return 0, readErr
+		}
+	}
 }
