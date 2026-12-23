@@ -2,7 +2,7 @@
 
 ## Project Status
 
-DFIR-Timeline v0.10.0 is an early-access release with internal functional and security validation. It has not undergone independent security assessment or enterprise production certification.
+DFIR-Timeline v0.11.0 is an early-access release with internal functional and security validation. It has not undergone independent security assessment or enterprise production certification.
 
 ## Security Principles
 
@@ -20,7 +20,7 @@ DFIR-Timeline is designed around the following principles:
 
 ## Supported Versions
 
-Version 0.10.0 is the current early-access release. No enterprise production support or security update SLA is provided.
+Version 0.11.0 is the current early-access release. No enterprise production support or security update SLA is provided.
 
 Security findings will be evaluated against the current release. Previous development milestones are not maintained.
 
@@ -166,3 +166,25 @@ Distribution signing status is documented in the release notes.
 
 See docs/security-validation-v0.10.md for internal validation
 results, credential scanning scope and residual risks.
+
+
+## Threat Hunting Security Considerations
+
+Threat Hunting records and evidence are stored locally in the
+investigator-approved storage directory.
+
+Evidence attachments are treated as untrusted files. The application
+records SHA-256 hashes and verifies stored evidence before download.
+Investigators should handle downloaded files using appropriate
+forensic procedures.
+
+The local audit history supports investigation documentation and
+revision recovery. It is not an immutable or cryptographically
+tamper-proof chain-of-custody system.
+
+External AI intelligence extraction is optional. Do not submit
+confidential investigation data, credentials or restricted evidence
+to external AI services without appropriate authorization.
+
+Imported intelligence and externally executed hunting queries
+require independent investigator validation.

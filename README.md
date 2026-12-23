@@ -8,7 +8,34 @@ chronological event reconstruction and executive-level incident presentations.
 
 ## Project Status
 
-**Current release: v0.10.0 - Early Access**
+**Current release: v0.11.0 - Early Access**
+
+### New in v0.11.0: Threat Hunting
+
+DFIR-Timeline now includes a dedicated offline-first Threat
+Hunting workspace alongside the existing Incident Response
+workspace.
+
+- Import and merge structured threat intelligence.
+- Organize IOCs, IOAs, MITRE ATT&CK techniques and sources.
+- Search, group and copy indicators for external hunting queries.
+- Create and edit hunting activities across telemetry categories.
+- Document queries, findings, dispositions and visibility gaps.
+- Enter activity timestamps using timezone-aware controls.
+- Attach supporting evidence with SHA-256 verification.
+- Present investigation findings and interactive intelligence details.
+- Export executive and technical PDF reports.
+- Review audit history and restore historical revisions.
+
+Threat hunting queries are executed outside the application.
+Investigators remain responsible for evaluating intelligence,
+correlating findings and determining investigation conclusions.
+
+An optional external AI intelligence extraction skill is included
+in [skills/threat-intelligence](skills/threat-intelligence/README.md).
+The application itself does not require an AI service or automatically
+retrieve threat intelligence URLs.
+
 
 DFIR-Timeline is a standalone, locally operated application for
 incident responders, forensic investigators and security analysts.
@@ -235,6 +262,7 @@ and [Security Policy](SECURITY.md) for validation scope and limitations.
 - v0.7.0 - Executive reporting and PDF export.
 - v0.8.0 - Security hardening and validation.
 - v0.9.0 - Pinned Input Window and branding.
+- v0.11.0 - Threat Hunting workspace, intelligence management, evidence, reporting and historical recovery.
 - v0.10.0 - Diagnostics, macOS compatibility and early-access distribution.
 
 See [CHANGELOG.md](CHANGELOG.md) for additional implementation history.

@@ -1,5 +1,58 @@
 # Changelog
 
+## v0.11.0
+
+Released as an Early Access update.
+
+### Added
+
+- Dedicated Threat Hunting workspace.
+- Independent local hunt storage and investigation metadata.
+- Structured threat intelligence JSON import and merging.
+- Manual intelligence management and custom indicator types.
+- Searchable IOC Bank with grouped clipboard exports.
+- Hunting activities with custom telemetry categories and platforms.
+- Query documentation, findings, dispositions and visibility gaps.
+- Timezone-aware activity timestamps normalized to UTC.
+- Direct numeric result entry, distinguishing zero from unmeasured results.
+- Supporting evidence attachments with SHA-256 verification.
+- Verified evidence downloads and non-destructive association removal.
+- Interactive read-only intelligence windows in Presenter View.
+- Executive and technical threat hunting PDF reports.
+- Lightweight audit history and five retained historical revisions.
+- Historical revision restoration with evidence integrity verification.
+- External AI intelligence extraction skill, schema and example.
+
+### Security and reliability
+
+- Authenticated, origin-restricted hunt mutation endpoints.
+- Commit-time session authorization checks.
+- Strict JSON validation and revision conflict protection.
+- Root-scoped local filesystem access and file identity checks.
+- Evidence limits of 25 MiB per file, 20 files per activity,
+  and 1 GiB of evidence per hunt.
+- Interrupted-save detection and audit maintenance warnings.
+- Unsaved editor protection and authenticated workspace clearing.
+- No automatic execution of hunting queries or external intelligence URLs.
+
+### Validation
+
+- All 14 Go application packages passed regression testing.
+- JavaScript syntax validation passed.
+- Comprehensive Windows investigation workflow tested.
+- Focused timezone, numeric entry and presentation regression tests passed.
+
+### Known limitations
+
+- Early Access software without independent security certification.
+- Local, single-investigator workflow.
+- Audit history is not cryptographically tamper-proof.
+- Removed evidence associations retain the underlying evidence files.
+- Evidence limits apply per hunt rather than globally.
+- Historical recovery requires a readable current hunt record.
+- No integrated SIEM query execution or automated threat conclusions.
+- External AI intelligence extraction requires independent analyst review.
+
 ## v0.10.0
 
 ### Added
@@ -116,7 +169,7 @@ the Keep a Changelog format.
 
 ## [Unreleased]
 
-Future enhancements will be evaluated after v0.10.0.
+Future enhancements will be evaluated after v0.11.0.
 
 ## [0.7.0] - PDF Timeline Export
 
