@@ -968,6 +968,336 @@
             parent.append(node);
         }
 
+        function evidenceOperationAllowed() {
+            if (!record || pending) return false;
+
+            if (editing || options.intelligenceHasEdits()) {
+                activityStatus.textContent =
+                    "Save or cancel unfinished edits before managing evidence.";
+                return false;
+            }
+
+            return true;
+        }
+
+        function evidencePath(activityID, attachmentID, action) {
+            let path = "/api/hunts/" + record.hunt_id +
+                "/activities/" + activityID + "/evidence";
+
+            if (attachmentID) {
+                path += "/" + attachmentID + "/" + action;
+            }
+
+            return path;
+        }
+
+        function attachEvidence(activity, file) {
+            if (!file || !evidenceOperationAllowed()) return;
+
+            if (file.size > 25 * 1024 * 1024) {
+                activityStatus.textContent =
+                    "Evidence files must not exceed 25 MiB.";
+                return;
+            }
+
+            if ((activity.evidence || []).length >= 20) {
+                activityStatus.textContent =
+                    "This activity has reached its attachment limit.";
+                return;
+            }
+
+            if (!window.confirm(
+                "Copy " + file.name +
+                " into this hunt as supporting evidence?"
+            )) return;
+
+            const identifier = record.hunt_id;
+            const path = evidencePath(activity.id);
+
+            const data = new FormData();
+
+            data.append("revision", String(record.revision));
+            data.append("file", file, file.name);
+
+            void options.execute(async current => {
+                activityStatus.textContent =
+                    "Storing and hashing evidence...";
+
+                const response = await options.request(
+                    path, "POST", data
+                );
+
+                if (!current()) return;
+
+                if (response.status === 409) {
+                    activityStatus.textContent =
+                        "The hunt changed. Reopen it before attaching evidence.";
+                    return;
+                }
+
+                if (response.status === 413) {
+                    activityStatus.textContent =
+                        "The selected file exceeds the evidence limit.";
+                    return;
+                }
+
+                const saved = await options.checkedJSON(
+                    response, current, 201
+                );
+
+                if (!saved || !current()) return;
+
+                options.onSaved(saved, identifier);
+
+                activityStatus.textContent =
+                    "Evidence attached and SHA-256 recorded.";
+
+            }, "Evidence attachment could not be confirmed. Check the saved hunt before retrying.");
+        }
+
+        function manageEvidence(activity, attachment, action) {
+            if (!evidenceOperationAllowed()) return;
+
+            if (action === "remove" && !window.confirm(
+                "Remove the association for " +
+                attachment.original_name +
+                "? The underlying evidence file will be preserved."
+            )) return;
+
+            if (action === "download" && !window.confirm(
+                "Download verified evidence? Treat investigation files as untrusted and potentially sensitive."
+            )) return;
+
+            const identifier = record.hunt_id;
+
+            const path = evidencePath(
+                activity.id, attachment.id, action
+            );
+
+            const revision = record.revision;
+
+            void options.execute(async current => {
+                activityStatus.textContent =
+                    "Processing evidence operation...";
+
+                const response = await options.request(
+                    path,
+                    "POST",
+                    {
+                        revision,
+                        evidence: {
+                            confirm: true
+                        }
+                    }
+                );
+
+                if (!current()) return;
+
+                if (response.status === 409) {
+                    activityStatus.textContent =
+                        "Evidence integrity or revision conflict. Reopen the hunt and verify the saved evidence.";
+                    return;
+                }
+
+                if (action === "download" &&
+                    response.status === 200) {
+
+                    const contentType =
+                        response.headers.get("Content-Type") || "";
+
+                    if (!contentType.startsWith(
+                        "application/octet-stream"
+                    )) {
+                        throw new Error("Invalid evidence response");
+                    }
+
+                    const blob = await response.blob();
+
+                    if (!current()) return;
+
+                    if (blob.size !== attachment.size ||
+                        blob.size > 25 * 1024 * 1024) {
+                        throw new Error("Evidence size mismatch");
+                    }
+
+                    const buffer = await blob.arrayBuffer();
+
+                    if (!current()) return;
+
+                    const digest = await crypto.subtle.digest(
+                        "SHA-256", buffer
+                    );
+
+                    if (!current()) return;
+
+                    const hash = Array.from(
+                        new Uint8Array(digest),
+                        value => value.toString(16).padStart(2, "0")
+                    ).join("");
+
+                    if (hash !== attachment.sha256) {
+                        throw new Error("Evidence hash mismatch");
+                    }
+
+                    const url = URL.createObjectURL(blob);
+
+                    const link = document.createElement("a");
+
+                    link.href = url;
+                    link.download = attachment.original_name;
+
+                    try {
+                        document.body.append(link);
+                        link.click();
+                    } finally {
+                        link.remove();
+
+                        window.setTimeout(
+                            () => URL.revokeObjectURL(url),
+                            1000
+                        );
+                    }
+
+                    activityStatus.textContent =
+                        "Evidence verified. Check your browser downloads.";
+
+                    return;
+                }
+
+                const result = await options.checkedJSON(
+                    response, current, 200
+                );
+
+                if (!result || !current()) return;
+
+                if (action === "remove") {
+                    options.onSaved(result, identifier);
+
+                    activityStatus.textContent =
+                        "Evidence association removed. Stored file preserved.";
+
+                } else if (action === "verify") {
+                    if (result.verified !== true ||
+                        result.attachment_id !== attachment.id ||
+                        result.sha256 !== attachment.sha256) {
+
+                        throw new Error("Invalid verification response");
+                    }
+
+                    activityStatus.textContent =
+                        "SHA-256 verification passed for " +
+                        attachment.original_name + ".";
+                }
+
+            }, "Evidence operation could not be completed.");
+        }
+
+        function renderEvidence(parent, activity) {
+            const attachments = activity.evidence || [];
+
+            const section = el(
+                "section", undefined, "hunt-evidence-panel"
+            );
+
+            section.append(el(
+                "h4",
+                "Supporting Evidence (" + attachments.length + ")"
+            ));
+
+            if (!attachments.length) {
+                section.append(el(
+                    "p", "No evidence attached.", "muted"
+                ));
+            }
+
+            for (const attachment of attachments) {
+                const item = el(
+                    "div", undefined, "hunt-intelligence-entry"
+                );
+
+                item.append(el(
+                    "strong", attachment.original_name
+                ));
+
+                paragraph(item, "Size (bytes)", attachment.size);
+
+                const details = el("details");
+
+                details.append(
+                    el("summary", "Evidence metadata")
+                );
+
+                paragraph(
+                    details,
+                    "Attached (UTC)",
+                    attachment.attached_at
+                );
+
+                paragraph(details, "SHA-256", attachment.sha256);
+                paragraph(details, "Evidence ID", attachment.id);
+
+                const actions = el(
+                    "div", undefined, "hunt-actions"
+                );
+
+                actions.append(
+                    btn("Verify SHA-256", () =>
+                        manageEvidence(activity, attachment, "verify")
+                    ),
+                    btn("Download", () =>
+                        manageEvidence(activity, attachment, "download")
+                    ),
+                    btn("Remove Association", () =>
+                        manageEvidence(activity, attachment, "remove")
+                    )
+                );
+
+                item.append(details, actions);
+                section.append(item);
+            }
+
+            const fileInput = el("input");
+
+            fileInput.type = "file";
+            fileInput.hidden = true;
+
+            fileInput.setAttribute(
+                "aria-label", "Select supporting evidence"
+            );
+
+            fileInput.addEventListener("change", () => {
+                const file = fileInput.files[0];
+
+                fileInput.value = "";
+
+                attachEvidence(activity, file);
+            });
+
+            const attach = btn(
+                "Attach Evidence",
+                () => {
+                    if (evidenceOperationAllowed()) {
+                        fileInput.click();
+                    }
+                },
+                true
+            );
+
+            attach.disabled = attachments.length >= 20;
+
+            section.append(
+                fileInput,
+                attach,
+                el(
+                    "p",
+                    "Maximum 25 MiB per file; 20 attachments per activity. Files are copied locally and never automatically opened.",
+                    "muted"
+                )
+            );
+
+            parent.append(section);
+        }
+
         function renderActivities() {
             activityList.replaceChildren();
             activityMetrics.replaceChildren();
@@ -1044,6 +1374,7 @@
                 }
 
                 card.append(details);
+                renderEvidence(card, item);
                 activityList.append(card);
             }
         }
