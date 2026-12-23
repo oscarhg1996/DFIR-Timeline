@@ -2240,3 +2240,17 @@ button.hunt-metric:focus-visible {
 .hunt-evidence-panel .hunt-intelligence-entry {
     margin-bottom: 0.75rem;
 }
+/* Read-only hunt presenter intelligence window */
+.hunt-presenter-dialog {
+    color: inherit;
+    background: #1c2636;
+    border: 1px solid #475569;
+    border-radius: 12px;
+    padding: 1.25rem;
+    width: min(900px, 90vw);
+    max-height: 85vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.hunt-presenter-dialog::backdrop { background: rgba(0,0,0,.72); }
+.hunt-presenter-dialog-body { margin-top: 1rem; }

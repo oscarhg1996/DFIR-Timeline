@@ -236,6 +236,51 @@
             exportPanel,            reportContent
         );
 
+        const intelligenceDialog = el("dialog", undefined, "hunt-presenter-dialog");
+        intelligenceDialog.setAttribute("aria-label", "Threat intelligence details");
+        const dialogTitle = el("h3");
+        const dialogBody = el("div", undefined, "hunt-presenter-dialog-body");
+        const dialogClose = btn("Close", () => intelligenceDialog.close());
+        intelligenceDialog.append(dialogTitle, dialogClose, dialogBody);
+        presenter.append(intelligenceDialog);
+
+        function closeIntelligenceDialog() {
+            if (intelligenceDialog.open) intelligenceDialog.close();
+            dialogBody.replaceChildren();
+            dialogTitle.textContent = "";
+        }
+
+        function showIntelligenceDetails(kind) {
+            if (!record || pending) return;
+            closeIntelligenceDialog();
+            const labels = {iocs: "Indicators of Compromise", ioas: "Indicators of Attack", ttps: "MITRE ATT&CK Techniques"};
+            dialogTitle.textContent = labels[kind];
+            const entries = record.intelligence[kind] || [];
+            if (!entries.length) dialogBody.append(el("p", "No entries recorded.", "muted"));
+            const groups = new Map();
+            for (const entry of entries) {
+                const group = kind === "iocs" ? (entry.type || "Other").toUpperCase() : labels[kind];
+                if (!groups.has(group)) groups.set(group, []);
+                groups.get(group).push(entry);
+            }
+            for (const [group, items] of groups) {
+                const section = el("section", undefined, "hunt-panel");
+                section.append(el("h4", group + " (" + items.length + ")"));
+                for (const item of items) {
+                    const card = el("div", undefined, "hunt-intelligence-entry");
+                    card.append(el("strong", kind === "iocs" ? item.value :
+                        kind === "ttps" ? [item.technique_id, item.name].filter(Boolean).join(" — ") : item.name));
+                    if (item.description) paragraph(card, "Description", item.description);
+                    const sources = (item.source_ids || []).map(id =>
+                        (record.intelligence.sources || []).find(source => source.id === id)?.title || id);
+                    if (sources.length) paragraph(card, "Sources", sources.join(", "));
+                    section.append(card);
+                }
+                dialogBody.append(section);
+            }
+            intelligenceDialog.showModal();
+        }
+
         const history = document.getElementById("hunt-history-panel");
 
         if (!history) {
@@ -638,14 +683,42 @@
             return input;
         }
 
-        function utcInput(value) {
+        function zonedInput(value, zone) {
             if (!value) return "";
-
             const date = new Date(value);
+            if (!Number.isFinite(date.getTime())) throw new Error("Invalid timestamp");
+            const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+                timeZone: zone, calendar: "gregory", numberingSystem: "latn",
+                year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", second: "2-digit",
+                fractionalSecondDigits: 3, hourCycle: "h23"
+            }).formatToParts(date).map(part => [part.type, part.value]));
+            return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}`;
+        }
 
-            if (!Number.isFinite(date.getTime())) return "";
-
-            return date.toISOString().slice(0, -1);
+        function wallToUTC(value, zone) {
+            if (!value) return null;
+            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(value)) {
+                throw new Error("Enter a valid date and time.");
+            }
+            const wall = new Date(value + "Z");
+            if (!Number.isFinite(wall.getTime())) throw new Error("Invalid date and time.");
+            const target = wall.toISOString().slice(0, -1);
+            const offsets = new Set();
+            // Sample both sides of possible DST transitions. Do not silently
+            // choose one occurrence of an ambiguous wall-clock time.
+            for (let hours = -48; hours <= 48; hours += 6) {
+                const sample = new Date(wall.getTime() + hours * 3600000);
+                offsets.add(Date.parse(zonedInput(sample, zone) + "Z") - sample.getTime());
+            }
+            const matches = [...offsets].map(offset => new Date(wall.getTime() - offset))
+                .filter(date => zonedInput(date, zone) === target);
+            if (matches.length !== 1) {
+                throw new Error(matches.length ?
+                    "Ambiguous local time during a clock change. Use UTC to enter the exact instant." :
+                    "That local time does not exist in the selected timezone. Choose a valid time or UTC.");
+            }
+            return matches[0].toISOString();
         }
 
         function closeEditor() {
@@ -697,6 +770,7 @@
             }
 
             const initialTimes = {};
+            let inputZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
             if (kind === "metadata") {
                 const data = record.metadata;
@@ -742,32 +816,52 @@
 
                 add("query", "Hunting Query", "textarea", data.query, 100000);
 
-                fields.append(el(
-                    "p",
-                    "All activity date and time fields below use UTC.",
-                    "muted"
-                ));
+                const localZone = inputZone;
+                const zones = [...new Set([localZone, "UTC",
+                    ...(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [
+                        "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London", "Asia/Tokyo"
+                    ])])];
+                const zoneChoices = Object.fromEntries(zones.map(zone => [zone,
+                    zone === localZone ? "Local — " + zone : zone]));
+                add("input_timezone", "Input Timezone", "select", inputZone, 0, zoneChoices);
+                const zoneNotice = el("p", "Enter dates in the selected timezone. Saved timestamps are always UTC.", "muted");
+                zoneNotice.setAttribute("role", "status");
+                fields.append(zoneNotice);
 
                 for (const [name, label] of [
-                    ["search_start", "Search Start (UTC)"],
-                    ["search_end", "Search End (UTC)"],
-                    ["executed_at", "Execution Time (UTC)"]
+                    ["search_start", "Search Start"],
+                    ["search_end", "Search End"],
+                    ["executed_at", "Execution Time"]
                 ]) {
-                    const value = utcInput(data[name]);
-
-                    initialTimes[name] = {
-                        displayed: value,
-                        original: data[name] || null
-                    };
-
-                    add(name, label, "datetime-local", value);
-                    initialTimes[name].displayed = inputs[name].value;
+                    const original = data[name] || null;
+                    add(name, label, "datetime-local", zonedInput(original, inputZone));
+                    initialTimes[name] = {displayed: inputs[name].value, original};
                 }
+                inputs.input_timezone.addEventListener("change", () => {
+                    const next = inputs.input_timezone.value;
+                    try {
+                        const converted = Object.fromEntries(Object.keys(initialTimes).map(name => {
+                            const current = inputs[name].value;
+                            const initial = initialTimes[name];
+                            const instant = current === initial.displayed ? initial.original : wallToUTC(current, inputZone);
+                            return [name, {instant, displayed: zonedInput(instant, next)}];
+                        }));
+                        for (const [name, entry] of Object.entries(converted)) {
+                            inputs[name].value = entry.displayed;
+                            initialTimes[name] = {displayed: inputs[name].value, original: entry.instant};
+                        }
+                        inputZone = next;
+                        zoneNotice.textContent = "Showing " + next + ". Existing instants preserved; saved timestamps use UTC.";
+                    } catch (error) {
+                        inputs.input_timezone.value = inputZone;
+                        zoneNotice.textContent = error.message;
+                    }
+                });
 
-                add(
-                    "result_count", "Result Count",
-                    "number", data.result_count ?? ""
-                );
+                add("result_count", "Result Count", "text", data.result_count ?? "", 16);
+                inputs.result_count.inputMode = "numeric";
+                inputs.result_count.pattern = "[0-9]*";
+                inputs.result_count.title = "Enter a nonnegative whole number or leave blank.";
 
                 fields.append(el(
                     "small",
@@ -846,13 +940,17 @@
                 );
 
                 if (kind === "activity") {
-                    for (const name of Object.keys(initialTimes)) {
-                        const value = inputs[name].value;
-                        const original = initialTimes[name];
-
-                        payload[name] = value === original.displayed
-                            ? original.original
-                            : value ? new Date(value + "Z").toISOString() : null;
+                    delete payload.input_timezone;
+                    try {
+                        for (const name of Object.keys(initialTimes)) {
+                            const value = inputs[name].value;
+                            const original = initialTimes[name];
+                            payload[name] = value === original.displayed
+                                ? original.original : wallToUTC(value, inputZone);
+                        }
+                    } catch (error) {
+                        status.textContent = error.message;
+                        return;
                     }
 
                     const count = inputs.result_count.value;
@@ -862,7 +960,7 @@
                     } else {
                         const numeric = Number(count);
 
-                        if (!Number.isSafeInteger(numeric) || numeric < 0) {
+                        if (!/^[0-9]+$/.test(count) || !Number.isSafeInteger(numeric) || numeric < 0) {
                             status.textContent = "Enter a valid nonnegative whole number.";
                             return;
                         }
@@ -1539,9 +1637,14 @@
                 "hunt-preserve-text"
             ));
 
-            paragraph(reportContent, "IOCs", (record.intelligence.iocs || []).length);
-            paragraph(reportContent, "IOAs", (record.intelligence.ioas || []).length);
-            paragraph(reportContent, "TTPs", (record.intelligence.ttps || []).length);
+            const intelligenceMetrics = el("div", undefined, "hunt-metrics");
+            for (const [kind, label] of [["iocs", "IOCs"], ["ioas", "IOAs"], ["ttps", "TTPs"]]) {
+                const control = btn(label, () => showIntelligenceDetails(kind));
+                control.classList.add("hunt-metric");
+                control.replaceChildren(el("strong", String((record.intelligence[kind] || []).length)), el("span", label + " — View details"));
+                intelligenceMetrics.append(control);
+            }
+            reportContent.append(intelligenceMetrics);
 
             const items = record.activities || [];
 
@@ -1624,6 +1727,7 @@
         }
 
         function render(saved) {
+            closeIntelligenceDialog();
             historyContent.replaceChildren();
             historyStatus.textContent =
                 "Select Refresh History to review saved revisions.";
@@ -1634,6 +1738,7 @@
         }
 
         function reset() {
+            closeIntelligenceDialog();
             historyContent.replaceChildren();
             historyStatus.textContent = "";
             historyRefresh.disabled = false;
