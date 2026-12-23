@@ -13,6 +13,7 @@ import (
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/browser"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/diagnostics"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/hunt"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/server"
@@ -121,6 +122,26 @@ func runApplicationCycle(ctx context.Context) (result error) {
 		}()
 	}
 
+	var huntStore *hunt.Store
+
+	if incidentStore != nil {
+		huntStore, err = incidentStore.OpenHuntStore()
+
+		if err != nil {
+			log.Print("Threat hunting storage unavailable.")
+			huntStore = nil
+		} else {
+			defer func() {
+				if err := huntStore.Close(); err != nil {
+					result = errors.Join(
+						result,
+						fmt.Errorf("close hunt storage: %w", err),
+					)
+				}
+			}()
+		}
+	}
+
 	return runApplicationWithWorkspace(
 		ctx,
 		browser.OpenAuthenticated,
@@ -131,6 +152,7 @@ func runApplicationCycle(ctx context.Context) (result error) {
 			Diagnostics:     diagnosticLog,
 			ConfigDirectory: directory,
 			ActiveConfig:    activeConfig,
+			HuntStore:       huntStore,
 		},
 	)
 }

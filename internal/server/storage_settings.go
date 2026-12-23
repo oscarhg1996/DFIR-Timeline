@@ -5,6 +5,7 @@ import (
 	"github.com/oscarhg1996/DFIR-Timeline/internal/diagnostics"
 
 	"github.com/oscarhg1996/DFIR-Timeline/internal/folderpicker"
+	"github.com/oscarhg1996/DFIR-Timeline/internal/hunt"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/incident"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/storageconfig"
 )
@@ -12,6 +13,7 @@ import (
 // StorageOptions describes the configuration loaded
 // during application startup.
 type StorageOptions struct {
+	HuntStore       *hunt.Store
 	Diagnostics     *diagnostics.Logger
 	ConfigDirectory string
 	ActiveConfig    *storageconfig.Config
@@ -99,6 +101,7 @@ func newStorageSettings(
 	)
 
 	return &storageSettings{
+		hunts:            options.HuntStore,
 		restart:          newRestartCoordinator(),
 		selection:        controller,
 		load:             configStore.Load,

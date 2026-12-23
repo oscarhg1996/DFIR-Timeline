@@ -7,6 +7,7 @@ import (
 	"github.com/oscarhg1996/DFIR-Timeline/internal/tagbank"
 	"net/http"
 
+	"github.com/oscarhg1996/DFIR-Timeline/internal/hunt"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/profile"
 	"github.com/oscarhg1996/DFIR-Timeline/internal/storageconfig"
 )
@@ -14,6 +15,7 @@ import (
 const maxStorageRequestSize = 4096
 
 type storageSettings struct {
+	hunts       *hunt.Store
 	diagnostics *diagnostics.Logger
 	tags        *tagbank.Store
 	restart     *restartCoordinator

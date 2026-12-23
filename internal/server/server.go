@@ -102,6 +102,14 @@ func newWorkspaceSessionServer(
 	}
 
 	if len(settings) == 1 && settings[0] != nil {
+		registerHuntRoutes(
+			mux,
+			manager,
+			settings[0].hunts,
+			store,
+			"http://"+expectedHost,
+		)
+
 		registerDiagnosticRoutes(
 			mux,
 			manager,
