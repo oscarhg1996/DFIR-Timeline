@@ -15,10 +15,11 @@ const (
 )
 
 type renderer struct {
-	pdf  *gopdf.GoPdf
-	ctx  context.Context
-	page int
-	y    float64
+	header string
+	pdf    *gopdf.GoPdf
+	ctx    context.Context
+	page   int
+	y      float64
 }
 
 func Render(ctx context.Context, report Report) ([]byte, error) {
@@ -147,7 +148,7 @@ func (r *renderer) newPage() error {
 	if err := r.text(
 		PageMargin, 44,
 		"Bold", 11,
-		"DFIR-TIMELINE  /  INVESTIGATION TIMELINE",
+		r.pageHeader(),
 	); err != nil {
 		return err
 	}
@@ -394,4 +395,12 @@ func (r *renderer) renderReport(report Report) error {
 	}
 
 	return nil
+}
+
+func (r *renderer) pageHeader() string {
+	if r.header != "" {
+		return r.header
+	}
+
+	return "DFIR-TIMELINE  /  INVESTIGATION TIMELINE"
 }

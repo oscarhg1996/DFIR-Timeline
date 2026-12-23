@@ -618,15 +618,37 @@ renderCollection(
         let rawImport = null;
         let pending = false;
         let existing = false;
+        let editor = null;
+
+        editor = window.createHuntIntelligenceEditor({
+            parent: ui.content,
+            request: options.request,
+            execute: options.execute,
+            checkedJSON: options.checkedJSON,
+            getRecord: options.getRecord,
+            onSaved: options.onSaved,
+            canOpen: () =>
+                !pending &&
+                rawImport === null &&
+                options.getRecord() !== null,
+            onStateChange: updateControls,
+            onMessage: message => {
+                ui.status.textContent = message;
+            }
+        });
 
         function updateControls() {
-            ui.file.disabled = pending;
+            ui.file.disabled =
+                pending || editor?.isOpen() === true;
             ui.confirm.disabled = pending || rawImport === null;
             ui.cancel.disabled = pending;
+
+            editor?.refresh();
         }
 
         function setPending(value) {
             pending = value;
+            editor?.setPending(value);
             updateControls();
         }
 
@@ -641,6 +663,9 @@ renderCollection(
         }
 
         function reset() {
+            editor?.reset();
+            editor?.setPending(false);
+
             existing = false;
             pending = false;
 
@@ -672,7 +697,7 @@ renderCollection(
 
             clearPreview();
 
-            if (!file || pending) return;
+            if (!file || pending || editor?.isOpen()) return;
 
             if (file.size === 0 ||
                 file.size > MAX_IMPORT_SIZE) {
@@ -735,7 +760,8 @@ renderCollection(
         });
 
         ui.confirm.addEventListener("click", () => {
-            if (pending || rawImport === null) return;
+            if (pending || rawImport === null ||
+                editor?.isOpen()) return;
 
             const record = options.getRecord();
 
@@ -801,7 +827,9 @@ renderCollection(
             render,
             reset,
             setPending,
-            hasUnresolvedEdits: () => rawImport !== null
+            hasUnresolvedEdits: () =>
+                rawImport !== null ||
+                editor?.isDirty() === true
         });
     }
 

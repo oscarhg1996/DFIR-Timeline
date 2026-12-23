@@ -1,0 +1,1032 @@
+"use strict";
+
+(() => {
+    const categories = [
+        "WAF", "Perimeter", "Network", "Process",
+        "File", "Registry", "Email", "Identity",
+        "Cloud", "Application", "Other"
+    ];
+
+    const platforms = [
+        "Microsoft Defender XDR",
+        "Microsoft Sentinel",
+        "Microsoft Entra ID",
+        "Microsoft Defender for Office 365",
+        "Splunk",
+        "CrowdStrike Falcon",
+        "Imperva",
+        "Palo Alto",
+        "AWS CloudTrail",
+        "Velociraptor",
+        "Manual Review",
+        "Other"
+    ];
+
+    const languages = [
+        "KQL", "SPL", "SQL", "VQL", "EQL",
+        "Lucene", "YARA", "Other"
+    ];
+
+    const statuses = {
+        pending: "Pending",
+        in_progress: "In Progress",
+        completed: "Completed"
+    };
+
+    const dispositions = {
+        not_assessed: "Not Assessed",
+        no_matches: "No Matches",
+        benign: "Benign",
+        suspicious: "Suspicious",
+        malicious: "Malicious",
+        inconclusive: "Inconclusive",
+        visibility_gap: "Visibility Gap",
+        not_applicable: "Not Applicable"
+    };
+
+    const huntStatuses = {
+        open: "Open",
+        in_progress: "In Progress",
+        on_hold: "On Hold",
+        closed: "Closed"
+    };
+
+    function el(tag, value, className) {
+        const node = document.createElement(tag);
+        if (value !== undefined) node.textContent = value;
+        if (className) node.className = className;
+        return node;
+    }
+
+    function btn(label, action, primary = false) {
+        const node = el(
+            "button", label,
+            primary ? "primary-button" : "secondary-button"
+        );
+
+        node.type = "button";
+        node.addEventListener("click", action);
+        return node;
+    }
+
+    function paragraph(parent, label, value) {
+        const node = el("p", undefined, "hunt-preserve-text");
+        node.append(
+            el("strong", label + ": "),
+            document.createTextNode(
+                value === null || value === undefined || value === ""
+                    ? "Not recorded."
+                    : String(value)
+            )
+        );
+        parent.append(node);
+    }
+
+    function createHuntWorkflow(options) {
+        const overview = document.getElementById("hunt-overview-panel");
+        const activities = document.getElementById("hunt-activities-panel");
+        const assessment = document.getElementById("hunt-assessment-panel");
+        const presenter = document.getElementById("hunt-presenter-panel");
+
+        if (![overview, activities, assessment, presenter].every(Boolean)) {
+            throw new Error("Hunt workflow panels unavailable");
+        }
+
+        let record = null;
+        let editing = null;
+        let pending = false;
+        let fieldSequence = 0;
+
+        const notice = el("p", "", "muted");
+        notice.setAttribute("role", "status");
+
+        overview.prepend(notice);
+
+        const metadataButton = btn(
+            "Edit Hunt Details",
+            () => openEditor("metadata")
+        );
+
+        overview.prepend(metadataButton);
+
+        const metadataHost = el("div");
+        overview.prepend(metadataHost);
+
+        activities.replaceChildren();
+        assessment.replaceChildren();
+        presenter.replaceChildren();
+
+        const activityHeading = el(
+            "div", undefined, "hunt-bank-header"
+        );
+
+        activityHeading.append(
+            el("h3", "Hunting Activities"),
+            btn("New Activity", () => openEditor("activity"), true)
+        );
+
+        const activityMetrics = el(
+            "div", undefined, "hunt-activity-metrics"
+        );
+
+        const activityTools = el(
+            "div", undefined, "hunt-bank-toolbar"
+        );
+
+        const search = el("input");
+        search.type = "search";
+        search.placeholder = "Search activities";
+        search.setAttribute("aria-label", "Search activities");
+
+        const filter = el("select");
+        filter.setAttribute("aria-label", "Filter activity status");
+
+        for (const [value, label] of [
+            ["all", "All Activities"],
+            ...Object.entries(statuses)
+        ]) {
+            const option = el("option", label);
+            option.value = value;
+            filter.append(option);
+        }
+
+        activityTools.append(search, filter);
+
+        const activityStatus = el("p", "", "muted");
+        activityStatus.setAttribute("role", "status");
+
+        const activityHost = el("div");
+        const activityList = el("div");
+
+        activities.append(
+            activityHeading,
+            activityMetrics,
+            activityHost,
+            activityTools,
+            activityStatus,
+            activityList
+        );
+
+        const assessmentHeading = el(
+            "div", undefined, "hunt-bank-header"
+        );
+
+        assessmentHeading.append(
+            el("h3", "Hunt Assessment"),
+            btn("Edit Assessment", () => openEditor("assessment"), true)
+        );
+
+        const assessmentHost = el("div");
+        const assessmentContent = el("div");
+
+        assessment.append(
+            assessmentHeading,
+            assessmentHost,
+            assessmentContent
+        );
+
+        const exportStatus = el("p", "", "muted");
+        exportStatus.setAttribute("role", "status");
+
+        const executiveExport = btn(
+            "Export Executive PDF",
+            () => exportHuntPDF("executive"),
+            true
+        );
+
+        const technicalExport = btn(
+            "Export Technical PDF",
+            () => exportHuntPDF("technical")
+        );
+
+        const exportPanel = el(
+            "section", undefined, "hunt-panel"
+        );
+
+        const exportActions = el(
+            "div", undefined, "hunt-actions"
+        );
+
+        exportActions.append(
+            executiveExport,
+            technicalExport
+        );
+
+        exportPanel.append(
+            el("h4", "Export Threat Hunting Report"),
+            el(
+                "p",
+                "PDF reports contain sensitive investigation information and are generated locally from saved records.",
+                "muted"
+            ),
+            exportActions,
+            exportStatus
+        );
+
+        const reportContent = el("div");
+        reportContent.className = "hunt-report-content";
+
+        presenter.append(
+            el("h3", "Presenter View"),
+            el(
+                "p",
+                "Presentation of saved analyst findings. No automated conclusions are generated.",
+                "muted"
+            ),
+            exportPanel,            reportContent
+        );
+
+        const assessmentFields = [
+            ["executive_summary", "Executive Summary", "textarea", 20000],
+            ["conclusion", "Conclusion", "textarea", 20000],
+            ["limitations", "Limitations", "textarea", 20000],
+            ["recommendations", "Recommendations", "textarea", 20000]
+        ];
+
+        function customOptions(defaults, property) {
+            return [...new Set([
+                ...defaults,
+                ...(record?.activities || [])
+                    .map(item => item[property])
+                    .filter(Boolean)
+            ])];
+        }
+
+        function field(form, name, label, kind, value, limit, choices, required) {
+            const wrapper = el("div", undefined, "form-field");
+
+            const id = "hunt-workflow-field-" + (++fieldSequence);
+            const heading = el("label", label);
+            heading.htmlFor = id;
+
+            let input;
+
+            if (kind === "select") {
+                input = el("select");
+
+                for (const [key, title] of Object.entries(choices)) {
+                    const option = el("option", title);
+                    option.value = key;
+                    input.append(option);
+                }
+            } else if (kind === "textarea") {
+                input = el("textarea");
+                input.rows = name === "query" ? 8 : 4;
+                input.maxLength = limit;
+            } else {
+                input = el("input");
+                input.type = kind === "suggestions" ? "text" : kind;
+
+                if (kind === "text" || kind === "suggestions") {
+                    input.maxLength = limit;
+                    input.autocomplete = "off";
+                }
+
+                if (kind === "number") {
+                    input.min = "0";
+                    input.step = "1";
+                }
+
+                if (kind === "datetime-local") {
+                    input.step = "0.001";
+                }
+            }
+
+            input.id = id;
+            input.name = name;
+            input.required = Boolean(required);
+            input.value = value ?? "";
+
+            wrapper.append(heading, input);
+
+            if (kind === "suggestions") {
+                const list = el("datalist");
+                list.id = id + "-options";
+
+                for (const choice of choices) {
+                    const option = el("option");
+                    option.value = choice;
+                    list.append(option);
+                }
+
+                input.setAttribute("list", list.id);
+                wrapper.append(list);
+
+                wrapper.append(
+                    el("small", "Select a suggestion or enter a custom value.", "muted")
+                );
+            }
+
+            form.append(wrapper);
+            return input;
+        }
+
+        function utcInput(value) {
+            if (!value) return "";
+
+            const date = new Date(value);
+
+            if (!Number.isFinite(date.getTime())) return "";
+
+            return date.toISOString().slice(0, -1);
+        }
+
+        function closeEditor() {
+            editing = null;
+
+            metadataHost.replaceChildren();
+            activityHost.replaceChildren();
+            assessmentHost.replaceChildren();
+        }
+
+        function openEditor(kind, existing = null) {
+            if (!record || pending) return;
+
+            if (editing) {
+                window.alert("Save or cancel the open hunt editor first.");
+                return;
+            }
+
+            if (options.intelligenceHasEdits()) {
+                window.alert("Finish or cancel pending intelligence changes first.");
+                return;
+            }
+
+            const host = kind === "metadata"
+                ? metadataHost
+                : kind === "assessment"
+                    ? assessmentHost
+                    : activityHost;
+
+            const form = el("form", undefined, "hunt-panel");
+            form.autocomplete = "off";
+
+            const title = kind === "metadata"
+                ? "Edit Hunt Details"
+                : kind === "assessment"
+                    ? "Edit Hunt Assessment"
+                    : existing ? "Edit Hunting Activity" : "New Hunting Activity";
+
+            form.append(el("h4", title));
+
+            const fields = el("fieldset", undefined, "hunt-editor-fields");
+            const inputs = {};
+
+            function add(name, label, type, value, limit, choices, required) {
+                inputs[name] = field(
+                    fields, name, label, type,
+                    value, limit, choices, required
+                );
+            }
+
+            const initialTimes = {};
+
+            if (kind === "metadata") {
+                const data = record.metadata;
+
+                add("title", "Hunt Title", "text", data.title, 250, null, true);
+                add("case_number", "Case or Reference Number", "text", data.case_number, 100);
+                add("objective", "Hunting Objective", "textarea", data.objective, 20000);
+                add("scope", "Scope", "textarea", data.scope, 20000);
+                add("status", "Hunt Status", "select", data.status, 0, huntStatuses);
+
+                paragraph(fields, "Investigator", data.investigator);
+            } else if (kind === "assessment") {
+                for (const [name, label, type, limit] of assessmentFields) {
+                    add(name, label, type, record.assessment[name], limit);
+                }
+            } else {
+                const data = existing || {};
+
+                add("title", "Activity Title", "text", data.title, 250, null, true);
+
+                add(
+                    "category", "Category", "suggestions",
+                    data.category, 250,
+                    customOptions(categories, "category"), true
+                );
+
+                add(
+                    "platform", "Platform", "suggestions",
+                    data.platform, 250,
+                    customOptions(platforms, "platform")
+                );
+
+                add(
+                    "description", "Activity Objective", "textarea",
+                    data.description, 20000
+                );
+
+                add(
+                    "query_language", "Query Language", "suggestions",
+                    data.query_language, 100,
+                    customOptions(languages, "query_language")
+                );
+
+                add("query", "Hunting Query", "textarea", data.query, 100000);
+
+                fields.append(el(
+                    "p",
+                    "All activity date and time fields below use UTC.",
+                    "muted"
+                ));
+
+                for (const [name, label] of [
+                    ["search_start", "Search Start (UTC)"],
+                    ["search_end", "Search End (UTC)"],
+                    ["executed_at", "Execution Time (UTC)"]
+                ]) {
+                    const value = utcInput(data[name]);
+
+                    initialTimes[name] = {
+                        displayed: value,
+                        original: data[name] || null
+                    };
+
+                    add(name, label, "datetime-local", value);
+                }
+
+                add(
+                    "result_count", "Result Count",
+                    "number", data.result_count ?? ""
+                );
+
+                fields.append(el(
+                    "small",
+                    "Leave blank if not measured. Enter 0 when no records matched.",
+                    "muted"
+                ));
+
+                add(
+                    "status", "Activity Status", "select",
+                    data.status || "pending", 0, statuses
+                );
+
+                add(
+                    "disposition", "Disposition", "select",
+                    data.disposition || "not_assessed", 0, dispositions
+                );
+
+                add("findings", "Findings", "textarea", data.findings, 20000);
+                add("limitations", "Limitations", "textarea", data.limitations, 20000);
+            }
+
+            const status = el("p", "", "muted");
+            status.setAttribute("role", "status");
+
+            const actions = el("div", undefined, "hunt-actions");
+
+            const save = el("button", "Save Changes", "primary-button");
+            save.type = "submit";
+
+            actions.append(
+                save,
+                btn("Cancel", () => {
+                    if (pending) return;
+
+                    if (window.confirm("Discard this editor's unsaved changes?")) {
+                        closeEditor();
+                    }
+                })
+            );
+
+            fields.append(actions);
+            form.append(fields, status);
+            host.append(form);
+
+            editing = {
+                kind,
+                existing,
+                revision: record.revision,
+                identifier: record.hunt_id,
+                fields
+            };
+
+            form.addEventListener("submit", event => {
+                event.preventDefault();
+
+                if (pending || !editing) return;
+
+                if (options.intelligenceHasEdits()) {
+                    status.textContent = "Finish pending intelligence changes first.";
+                    return;
+                }
+
+                if (
+                    record.hunt_id !== editing.identifier ||
+                    record.revision !== editing.revision
+                ) {
+                    status.textContent =
+                        "The hunt changed while this editor was open. Your draft remains visible. Copy any unsaved work before reopening.";
+                    return;
+                }
+
+                const payload = Object.fromEntries(
+                    Object.entries(inputs).map(
+                        ([name, input]) => [name, input.value]
+                    )
+                );
+
+                if (kind === "activity") {
+                    for (const name of Object.keys(initialTimes)) {
+                        const value = inputs[name].value;
+                        const original = initialTimes[name];
+
+                        payload[name] = value === original.displayed
+                            ? original.original
+                            : value ? value + "Z" : null;
+                    }
+
+                    const count = inputs.result_count.value;
+
+                    if (count === "") {
+                        payload.result_count = null;
+                    } else {
+                        const numeric = Number(count);
+
+                        if (!Number.isSafeInteger(numeric) || numeric < 0) {
+                            status.textContent = "Enter a valid nonnegative whole number.";
+                            return;
+                        }
+
+                        payload.result_count = numeric;
+                    }
+
+                    if (
+                        payload.search_start &&
+                        payload.search_end &&
+                        Date.parse(payload.search_start) >
+                            Date.parse(payload.search_end)
+                    ) {
+                        status.textContent = "Search End must not precede Search Start.";
+                        return;
+                    }
+                }
+
+                const base = "/api/hunts/" + editing.identifier;
+
+                let path;
+                let method = "PUT";
+                let expected = 200;
+
+                if (kind === "activity") {
+                    path = base + "/activities";
+
+                    if (existing) {
+                        path += "/" + existing.id;
+                    } else {
+                        method = "POST";
+                        expected = 201;
+                    }
+                } else {
+                    path = base + "/" + kind;
+                }
+
+                const revision = editing.revision;
+                const identifier = editing.identifier;
+
+                void options.execute(async current => {
+                    const response = await options.request(
+                        path, method, {
+                            revision,
+                            [kind]: payload
+                        }
+                    );
+
+                    if (!current()) return;
+
+                    if (response.status === 409) {
+                        status.textContent =
+                            "Revision conflict. Your draft has not been saved.";
+                        return;
+                    }
+
+                    if (response.status === 400) {
+                        status.textContent =
+                            "Validation failed. Review the required fields and timestamps.";
+                        return;
+                    }
+
+                    const saved = await options.checkedJSON(
+                        response, current, expected
+                    );
+
+                    if (saved === null) return;
+
+                    closeEditor();
+                    options.onSaved(saved, identifier);
+
+                }, "Save could not be confirmed. Check the saved hunt before retrying.");
+            });
+
+            form.scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+            });
+
+            Object.values(inputs)[0]?.focus();
+        }
+
+        async function copyQuery(query) {
+            if (!query) return;
+
+            try {
+                await navigator.clipboard.writeText(query);
+                activityStatus.textContent = "Query copied to clipboard.";
+            } catch {
+                activityStatus.textContent =
+                    "Clipboard unavailable. Select the query text manually.";
+            }
+        }
+
+        function metric(parent, label, count) {
+            const node = el("div", undefined, "hunt-metric");
+
+            node.append(
+                el("strong", String(count)),
+                el("span", label)
+            );
+
+            parent.append(node);
+        }
+
+        function renderActivities() {
+            activityList.replaceChildren();
+            activityMetrics.replaceChildren();
+
+            if (!record) return;
+
+            const items = record.activities || [];
+
+            metric(activityMetrics, "Total", items.length);
+
+            for (const [key, label] of Object.entries(statuses)) {
+                metric(
+                    activityMetrics,
+                    label,
+                    items.filter(item => item.status === key).length
+                );
+            }
+
+            const query = search.value.trim().toLowerCase();
+
+            const visible = items.filter(item =>
+                (filter.value === "all" || item.status === filter.value) &&
+                [
+                    item.title, item.category, item.platform,
+                    item.description, item.query, item.findings,
+                    dispositions[item.disposition]
+                ].join(" ").toLowerCase().includes(query)
+            );
+
+            activityStatus.textContent =
+                visible.length + " of " + items.length + " activities";
+
+            if (!visible.length) {
+                activityList.append(
+                    el("p", "No matching hunting activities.", "muted")
+                );
+            }
+
+            for (const item of visible) {
+                const card = el(
+                    "section", undefined, "hunt-intelligence-entry"
+                );
+
+                const header = el("div", undefined, "hunt-bank-header");
+                header.append(
+                    el("h4", item.title),
+                    btn("Edit Activity", () => openEditor("activity", item))
+                );
+
+                card.append(header);
+
+                paragraph(card, "Category", item.category);
+                paragraph(card, "Platform", item.platform);
+                paragraph(card, "Status", statuses[item.status]);
+                paragraph(card, "Disposition", dispositions[item.disposition]);
+                paragraph(card, "Result Count", item.result_count);
+
+                const details = el("details");
+                details.append(el("summary", "Activity Details"));
+
+                paragraph(details, "Objective", item.description);
+                paragraph(details, "Query Language", item.query_language);
+                paragraph(details, "Search Start (UTC)", item.search_start);
+                paragraph(details, "Search End (UTC)", item.search_end);
+                paragraph(details, "Executed (UTC)", item.executed_at);
+                paragraph(details, "Findings", item.findings);
+                paragraph(details, "Limitations", item.limitations);
+
+                if (item.query) {
+                    details.append(
+                        el("pre", item.query, "hunt-query-code"),
+                        btn("Copy Query", () => void copyQuery(item.query))
+                    );
+                }
+
+                card.append(details);
+                activityList.append(card);
+            }
+        }
+
+        function renderAssessment() {
+            assessmentContent.replaceChildren();
+
+            if (!record) return;
+
+            const card = el("section", undefined, "hunt-panel");
+
+            for (const [name, label] of assessmentFields) {
+                card.append(el("h4", label));
+                card.append(el(
+                    "p",
+                    record.assessment[name] || "Not recorded.",
+                    "hunt-preserve-text"
+                ));
+            }
+
+            assessmentContent.append(card);
+        }
+
+        function exportHuntPDF(mode) {
+            if (!record || pending) return;
+
+            if (editing || options.intelligenceHasEdits()) {
+                exportStatus.textContent =
+                    "Save or cancel unfinished investigation edits first.";
+                return;
+            }
+
+            if (!window.confirm(
+                "Export the saved " + mode +
+                " threat hunting report? The downloaded file may contain sensitive information."
+            )) {
+                return;
+            }
+
+            const identifier = record.hunt_id;
+            const revision = record.revision;
+
+            void options.execute(async current => {
+                exportStatus.textContent = "Generating PDF...";
+
+                const response = await options.request(
+                    "/api/hunts/" + identifier + "/export/pdf",
+                    "POST",
+                    {
+                        revision,
+                        export: {
+                            confirm: true,
+                            mode
+                        }
+                    }
+                );
+
+                if (!current()) return;
+
+                if (response.status === 409) {
+                    exportStatus.textContent =
+                        "The hunt changed. Reopen it before exporting.";
+                    return;
+                }
+
+                if (response.status !== 200) {
+                    await options.checkedJSON(response, current, 200);
+
+                    if (current()) {
+                        exportStatus.textContent =
+                            "PDF export failed (HTTP " +
+                            response.status + ").";
+                    }
+
+                    return;
+                }
+
+                const contentType =
+                    response.headers.get("Content-Type") || "";
+
+                if (!contentType.startsWith("application/pdf")) {
+                    throw new Error("Invalid PDF response");
+                }
+
+                const blob = await response.blob();
+
+                if (!current()) return;
+
+                if (blob.size === 0 ||
+                    blob.size > 32 * 1024 * 1024) {
+                    throw new Error("Invalid PDF size");
+                }
+
+                const signature = await blob.slice(0, 5).text();
+
+                if (!current()) return;
+
+                if (signature !== "%PDF-") {
+                    throw new Error("Invalid PDF signature");
+                }
+
+                const url = URL.createObjectURL(blob);
+
+                const link = document.createElement("a");
+
+                link.href = url;
+                link.download =
+                    "DFIR-Timeline-Hunt-" +
+                    identifier + "-" + mode + ".pdf";
+
+                try {
+                    document.body.append(link);
+                    link.click();
+                } finally {
+                    link.remove();
+
+                    window.setTimeout(
+                        () => URL.revokeObjectURL(url),
+                        1000
+                    );
+                }
+
+                exportStatus.textContent =
+                    "PDF generated. Check your browser downloads.";
+
+            }, "PDF export could not be completed.");
+        }
+
+        function renderPresenter() {
+            reportContent.replaceChildren();
+
+            if (!record) return;
+
+            reportContent.append(
+                el("h2", record.metadata.title),
+                el(
+                    "p",
+                    "Threat Hunting Report",
+                    "muted"
+                )
+            );
+
+            paragraph(reportContent, "Reference", record.metadata.case_number);
+            paragraph(reportContent, "Investigator", record.metadata.investigator);
+            paragraph(reportContent, "Status", huntStatuses[record.metadata.status]);
+            paragraph(reportContent, "Hunting Objective", record.metadata.objective);
+            paragraph(reportContent, "Scope", record.metadata.scope);
+
+            reportContent.append(el("h3", "Executive Summary"));
+
+            reportContent.append(el(
+                "p",
+                record.assessment.executive_summary || "Not recorded.",
+                "hunt-preserve-text"
+            ));
+
+            reportContent.append(el("h3", "Threat Intelligence"));
+
+            reportContent.append(el(
+                "p",
+                record.intelligence.summary || "Not recorded.",
+                "hunt-preserve-text"
+            ));
+
+            paragraph(reportContent, "IOCs", (record.intelligence.iocs || []).length);
+            paragraph(reportContent, "IOAs", (record.intelligence.ioas || []).length);
+            paragraph(reportContent, "TTPs", (record.intelligence.ttps || []).length);
+
+            const items = record.activities || [];
+
+            reportContent.append(el("h3", "Hunting Coverage"));
+
+            const metrics = el("div", undefined, "hunt-activity-metrics");
+
+            metric(metrics, "Total Activities", items.length);
+
+            for (const [key, label] of Object.entries(statuses)) {
+                metric(metrics, label, items.filter(item => item.status === key).length);
+            }
+
+            reportContent.append(metrics);
+
+            const groups = new Map();
+
+            for (const item of items) {
+                if (!groups.has(item.category)) {
+                    groups.set(item.category, []);
+                }
+
+                groups.get(item.category).push(item);
+            }
+
+            for (const [category, entries] of groups) {
+                const section = el("section", undefined, "hunt-panel");
+
+                section.append(el(
+                    "h4",
+                    category + " (" + entries.length + ")"
+                ));
+
+                for (const item of entries) {
+                    const card = el(
+                        "div", undefined, "hunt-intelligence-entry"
+                    );
+
+                    card.append(el("h4", item.title));
+                    paragraph(card, "Platform", item.platform);
+                    paragraph(card, "Status", statuses[item.status]);
+                    paragraph(card, "Disposition", dispositions[item.disposition]);
+                    paragraph(card, "Result Count", item.result_count);
+                    paragraph(card, "Findings", item.findings);
+                    paragraph(card, "Limitations", item.limitations);
+
+                    section.append(card);
+                }
+
+                reportContent.append(section);
+            }
+
+            reportContent.append(el(
+                "p",
+                "No Matches refers only to the recorded search and available telemetry. It does not establish that the environment is uncompromised.",
+                "muted"
+            ));
+
+            for (const [name, label] of assessmentFields.slice(1)) {
+                reportContent.append(el("h3", label));
+                reportContent.append(el(
+                    "p",
+                    record.assessment[name] || "Not recorded.",
+                    "hunt-preserve-text"
+                ));
+            }
+
+            reportContent.append(el("h3", "Intelligence Sources"));
+
+            for (const source of record.intelligence.sources || []) {
+                const section = el("div", undefined, "hunt-panel");
+
+                paragraph(section, "Title", source.title);
+                paragraph(section, "Publisher", source.publisher);
+                paragraph(section, "Published", source.published_at);
+                paragraph(section, "URL", source.url);
+
+                reportContent.append(section);
+            }
+        }
+
+        function render(saved) {
+            record = saved;
+            renderActivities();
+            renderAssessment();
+            renderPresenter();
+        }
+
+        function reset() {
+            closeEditor();
+
+            record = null;
+            pending = false;
+
+            search.value = "";
+            filter.value = "all";
+
+            notice.textContent = ""; exportStatus.textContent = "";
+            activityStatus.textContent = "";
+
+            activityMetrics.replaceChildren();
+            activityList.replaceChildren();
+            assessmentContent.replaceChildren();
+            reportContent.replaceChildren();
+        }
+
+        search.addEventListener("input", renderActivities);
+        filter.addEventListener("change", renderActivities);
+
+        return Object.freeze({
+            render,
+            reset,
+            hasUnresolvedEdits: () => editing !== null,
+            setPending(value) {
+                pending = value;
+
+                executiveExport.disabled = value;
+                technicalExport.disabled = value;
+
+                if (editing) {
+                    editing.fields.disabled = value;
+                }
+            },
+            filterActivities(value) {
+                if (pending) return;
+
+                search.value = "";
+                filter.value = value === "completed"
+                    ? "completed" : "all";
+
+                renderActivities();
+            }
+        });
+    }
+
+    window.createHuntWorkflow = createHuntWorkflow;
+})();

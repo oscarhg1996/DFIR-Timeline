@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DFIR-Timeline Threat Intelligence Import",
+  "description": "Version 1 portable threat intelligence document.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "intelligence"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "intelligence": {
+      "$ref": "#/$defs/intelligence"
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 20000
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 250
+    },
+    "nameArray": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "sourceIDs": {
+      "type": "array",
+      "maxItems": 10000,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/identifier"
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "publisher",
+        "url",
+        "published_at"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "publisher": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "format": "uri",
+          "pattern": "^https?://"
+        },
+        "published_at": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "indicator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "value",
+        "description",
+        "source_ids"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "source_ids": {
+          "$ref": "#/$defs/sourceIDs"
+        }
+      }
+    },
+    "behavior": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "description",
+        "source_ids"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "source_ids": {
+          "$ref": "#/$defs/sourceIDs"
+        }
+      }
+    },
+    "technique": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "technique_id",
+        "name",
+        "description",
+        "source_ids"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "technique_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "source_ids": {
+          "$ref": "#/$defs/sourceIDs"
+        }
+      }
+    },
+    "mitigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "description",
+        "source_ids"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "source_ids": {
+          "$ref": "#/$defs/sourceIDs"
+        }
+      }
+    },
+    "intelligence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "threat_actors",
+        "malware",
+        "vulnerabilities",
+        "sources",
+        "iocs",
+        "ioas",
+        "ttps",
+        "mitigations"
+      ],
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/description"
+        },
+        "threat_actors": {
+          "$ref": "#/$defs/nameArray"
+        },
+        "malware": {
+          "$ref": "#/$defs/nameArray"
+        },
+        "vulnerabilities": {
+          "$ref": "#/$defs/nameArray"
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "iocs": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/indicator"
+          }
+        },
+        "ioas": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/behavior"
+          }
+        },
+        "ttps": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/technique"
+          }
+        },
+        "mitigations": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/mitigation"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "summary": {
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "threat_actors": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "malware": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "vulnerabilities": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "sources": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "iocs": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "ioas": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "ttps": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "mitigations": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}

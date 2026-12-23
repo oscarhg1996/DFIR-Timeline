@@ -162,6 +162,7 @@ func registerHuntRoutes(
 	}
 
 	registerHuntMutations(mux, store, protect)
+	registerHuntReportRoutes(mux, manager, store, protect)
 
 	mux.Handle(
 		"GET /api/hunts",

@@ -2049,3 +2049,143 @@ button.hunt-metric:focus-visible {
         grid-template-columns: 1fr;
     }
 }
+/* Manual intelligence editor */
+
+.hunt-editor-fields {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+
+#hunt-manual-intelligence-editor input,
+#hunt-manual-intelligence-editor textarea,
+#hunt-manual-intelligence-editor select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    background: #111827;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 0.85rem;
+    font: inherit;
+}
+
+#hunt-manual-intelligence-editor textarea {
+    resize: vertical;
+    min-height: 100px;
+    line-height: 1.5;
+}
+
+#hunt-manual-intelligence-editor select[multiple] {
+    min-height: 90px;
+}
+
+#hunt-manual-intelligence-editor input:focus,
+#hunt-manual-intelligence-editor textarea:focus,
+#hunt-manual-intelligence-editor select:focus {
+    outline: 2px solid #3b82f6;
+    outline-offset: 1px;
+}
+
+#hunt-manual-intelligence-editor .form-field {
+    display: grid;
+    gap: 0.5rem;
+    margin: 1rem 0;
+}
+
+#hunt-manual-intelligence-editor .hunt-intelligence-entry {
+    margin: 1rem 0;
+}
+
+#hunt-manual-intelligence-editor .hunt-actions {
+    padding-top: 1rem;
+    border-top: 1px solid #334155;
+}
+
+#hunt-manual-intelligence-editor :disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+/* Complete hunt analyst workflow */
+
+.hunt-tabs {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.hunt-activity-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+
+#hunt-workspace fieldset {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+}
+
+#hunt-workspace select,
+#hunt-workspace input[type="datetime-local"],
+#hunt-workspace input[type="number"] {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    background: #111827;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 0.85rem;
+    font: inherit;
+    color-scheme: dark;
+}
+
+#hunt-workspace select:focus,
+#hunt-workspace input:focus {
+    outline: 2px solid #3b82f6;
+    outline-offset: 1px;
+}
+
+#hunt-activities-panel details {
+    margin-top: 0.75rem;
+}
+
+#hunt-activities-panel summary {
+    cursor: pointer;
+}
+
+.hunt-query-code {
+    padding: 1rem;
+    background: #0b1220;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    font-family: Consolas, Monaco, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.hunt-report-content {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.hunt-report-content h3 {
+    margin-top: 2rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid #334155;
+}
+
+@media (max-width: 800px) {
+    .hunt-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .hunt-activity-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

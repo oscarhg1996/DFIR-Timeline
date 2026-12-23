@@ -56,7 +56,7 @@
         let selectedTab = "overview";
 
         const tabs = Object.fromEntries(
-            ["overview", "intelligence", "activities", "assessment"]
+            ["overview", "intelligence", "activities", "assessment", "presenter"]
                 .map(name => [
                     name,
                     {
@@ -86,6 +86,20 @@
             onSaved: (data, identifier) => {
                 record = validateRecord(data, identifier);
                 renderRecord();
+            }
+        });
+
+        const workflowUI = window.createHuntWorkflow({
+            request,
+            execute,
+            checkedJSON,
+            getRecord: () => record,
+            intelligenceHasEdits: () =>
+                intelligenceUI.hasUnresolvedEdits(),
+            onSaved: (data, identifier) => {
+                record = validateRecord(data, identifier);
+                renderRecord();
+                ui.status.textContent = "Hunt changes saved.";
             }
         });
 
@@ -182,6 +196,7 @@
             pending = value;
 
             intelligenceUI.setPending(value);
+            workflowUI.setPending(value);
 
             for (const tab of Object.values(tabs)) {
                 tab.button.disabled = value;
@@ -206,7 +221,8 @@
         }
 
         function hasUnresolvedEdits() {
-            if (intelligenceUI.hasUnresolvedEdits()) {
+            if (intelligenceUI.hasUnresolvedEdits() ||
+                workflowUI.hasUnresolvedEdits()) {
                 return true;
             }
             return [
@@ -299,6 +315,7 @@
                 record.metadata.scope || "Not recorded.";
 
             intelligenceUI.render(record);
+            workflowUI.render(record);
 
             showTab(selectedTab);
 
@@ -474,7 +491,7 @@
                 if (!record || pending) return;
 
                 showTab("activities");
-
+                workflowUI.filterActivities(metric);
                 tabs.activities.panel.scrollIntoView({
                     behavior: "smooth",
                     block: "start"
@@ -484,6 +501,7 @@
 
         function clearRecord() {
             intelligenceUI.reset();
+            workflowUI.reset();
 
             objective.textContent = "";
             scope.textContent = "";
@@ -541,8 +559,8 @@
         ui.back.addEventListener("click", () => {
             if (pending) return;
 
-            if (intelligenceUI.hasUnresolvedEdits() &&
-                !window.confirm("Discard the unfinished intelligence import?")) {
+            if (hasUnresolvedEdits() &&
+                !window.confirm("Discard unfinished threat hunting changes?")) {
                 return;
             }
 

@@ -1851,6 +1851,16 @@
                     const allowed =
                         (method === "POST" &&
                             /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/intelligence\/import$/.test(path)) ||
+                        (method === "PUT" &&
+                            /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/intelligence$/.test(path)) ||
+                        (method === "PUT" &&
+                            /^\/api\/hunts\/[0-9a-f-]{36}\/(?:metadata|assessment)$/.test(path)) ||
+                        (method === "POST" &&
+                            /^\/api\/hunts\/[0-9a-f-]{36}\/activities$/.test(path)) ||
+                        (method === "PUT" &&
+                            /^\/api\/hunts\/[0-9a-f-]{36}\/activities\/[0-9a-f-]{36}$/.test(path)) ||
+                        (method === "POST" &&
+                            /^\/api\/hunts\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/export\/pdf$/.test(path)) ||
                         (path === "/api/hunts" &&
                             ["GET", "POST"].includes(method)) ||
                         (method === "GET" &&

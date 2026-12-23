@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "intelligence": {
+    "summary": "Synthetic intelligence for demonstrating a credential theft threat hunt. The supplied indicators and behaviors are illustrative and do not represent confirmed malicious infrastructure.",
+    "threat_actors": [],
+    "malware": [],
+    "vulnerabilities": [],
+    "sources": [
+      {
+        "id": "SRC-001",
+        "title": "Synthetic Credential Theft Advisory",
+        "publisher": "DFIR-Timeline Test Data",
+        "url": "https://example.com/advisory",
+        "published_at": "2026-12-23"
+      },
+      {
+        "id": "SRC-002",
+        "title": "Synthetic Follow-up Research",
+        "publisher": "DFIR-Timeline Test Data",
+        "url": "https://example.org/research",
+        "published_at": "2026-12-23"
+      }
+    ],
+    "iocs": [
+      {
+        "id": "IOC-001",
+        "type": "ipv4",
+        "value": "192.0.2.10",
+        "description": "Synthetic network indicator.",
+        "source_ids": ["SRC-001", "SRC-002"]
+      },
+      {
+        "id": "IOC-002",
+        "type": "ipv4",
+        "value": "198.51.100.25",
+        "description": "Additional synthetic network indicator.",
+        "source_ids": ["SRC-002"]
+      },
+      {
+        "id": "IOC-003",
+        "type": "domain",
+        "value": "credential-review.example",
+        "description": "Synthetic phishing domain.",
+        "source_ids": ["SRC-001"]
+      },
+      {
+        "id": "IOC-004",
+        "type": "domain",
+        "value": "account-verification.example",
+        "description": "Synthetic follow-up domain.",
+        "source_ids": ["SRC-002"]
+      },
+      {
+        "id": "IOC-005",
+        "type": "url",
+        "value": "https://credential-review.example/login",
+        "description": "Synthetic credential collection URL.",
+        "source_ids": ["SRC-001"]
+      },
+      {
+        "id": "IOC-006",
+        "type": "sha256",
+        "value": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "description": "Artificial hash for clipboard testing.",
+        "source_ids": ["SRC-002"]
+      },
+      {
+        "id": "IOC-007",
+        "type": "email",
+        "value": "notifications@credential-review.example",
+        "description": "Synthetic phishing sender address.",
+        "source_ids": ["SRC-001"]
+      }
+    ],
+    "ioas": [
+      {
+        "id": "IOA-001",
+        "name": "Unexpected authentication activity",
+        "description": "Review unusual authentication events associated with the synthetic credential theft scenario.",
+        "source_ids": ["SRC-001"]
+      },
+      {
+        "id": "IOA-002",
+        "name": "Unexpected outbound communication",
+        "description": "Review network telemetry for connections associated with the supplied test indicators.",
+        "source_ids": ["SRC-002"]
+      }
+    ],
+    "ttps": [
+      {
+        "id": "TTP-001",
+        "technique_id": "T1566",
+        "name": "Phishing",
+        "description": "Illustrative ATT&CK mapping for the synthetic phishing scenario.",
+        "source_ids": ["SRC-001"]
+      },
+      {
+        "id": "TTP-002",
+        "technique_id": "T1078",
+        "name": "Valid Accounts",
+        "description": "Illustrative ATT&CK mapping for potential misuse of compromised credentials.",
+        "source_ids": ["SRC-002"]
+      }
+    ],
+    "mitigations": [
+      {
+        "id": "MIT-001",
+        "description": "Review phishing-resistant multifactor authentication coverage.",
+        "source_ids": ["SRC-001"]
+      },
+      {
+        "id": "MIT-002",
+        "description": "Review available authentication and network telemetry for visibility gaps.",
+        "source_ids": ["SRC-002"]
+      }
+    ]
+  }
+}

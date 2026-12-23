@@ -11,7 +11,9 @@
     <script src="/assets/incidents.js" defer></script>
     <script src="/assets/storage.js" defer></script>
     <script src="/assets/timeline.js" defer></script>
+    <script src="/assets/hunt-intelligence-editor.js" defer></script>
     <script src="/assets/hunt-intelligence.js" defer></script>
+    <script src="/assets/hunt-workflow.js" defer></script>
     <script src="/assets/hunts.js" defer></script>
     <script src="/assets/app.js" defer></script>
 </head>
@@ -366,6 +368,13 @@
             aria-pressed="false">
         Assessment
     </button>
+
+    <button id="hunt-tab-presenter"
+            type="button"
+            class="secondary-button"
+            aria-pressed="false">
+        Presenter
+    </button>
 </nav>
 
 <section id="hunt-overview-panel">
@@ -495,6 +504,7 @@
     </section>
 
 </section>
+<section id="hunt-presenter-panel" hidden></section>
 
         <p class="privacy-note">
             Threat hunting records are stored locally.
