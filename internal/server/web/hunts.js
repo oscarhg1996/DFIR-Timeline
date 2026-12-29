@@ -11,7 +11,7 @@
         closed: "Closed"
     });
 
-    function createHuntWorkspace(request, onUnauthorized) {
+    function createHuntWorkspace(request, onUnauthorized, notifyActivity = () => {}) {
         const ids = {
             section: "hunt-workspace",
             catalog: "hunt-catalog",
@@ -102,6 +102,220 @@
                 ui.status.textContent = "Hunt changes saved.";
             }
         });
+
+        let quickConnection = null;
+        let pinnedInputUnavailable = false;
+        let quickReviewRequired = false;
+        const quickOpen = document.createElement("button");
+        quickOpen.type = "button";
+        quickOpen.className = "primary-button";
+        quickOpen.textContent = "Input Window";
+        const quickClose = document.createElement("button");
+        quickClose.type = "button";
+        quickClose.className = "secondary-button";
+        quickClose.textContent = "Close Input Window";
+        const quickActions = document.createElement("div");
+        quickActions.className = "hunt-actions";
+        quickActions.append(quickOpen, quickClose);
+        ui.detail.prepend(quickActions);
+
+        function quickControls() {
+            quickOpen.disabled = !active || !record || pending || Boolean(quickConnection) || quickReviewRequired;
+            quickClose.hidden = !quickConnection;
+            quickClose.disabled = pending || Boolean(quickConnection?.saving);
+        }
+        function closeQuickInput() {
+            const connection = quickConnection;
+            quickConnection = null;
+            if (connection) {
+                clearInterval(connection.timer);
+                try { connection.channel.postMessage({type: "close"}); }
+                finally {
+                    connection.channel.close();
+                    connection.pinnedWindow?.close();
+                }
+            }
+            quickControls();
+        }
+        function suggestions() {
+            // Send only reusable input choices, not complete hunt records.
+            const values = [];
+            for (const property of ["category", "platform", "query_language"]) {
+                for (const value of new Set(record.activities.map(item => item[property]).filter(Boolean))) {
+                    values.push({[property]: value});
+                }
+            }
+            return values;
+        }
+        function validQuickActivity(value) {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+            const limits = {title: 250, category: 100, platform: 250, description: 20000,
+                query_language: 50, query: 100000, findings: 20000, limitations: 20000};
+            const times = ["search_start", "search_end", "executed_at"];
+            const keys = [...Object.keys(limits), ...times, "status", "disposition", "result_count"];
+            return Object.keys(value).length === keys.length &&
+                keys.every(key => Object.hasOwn(value, key)) &&
+                Object.entries(limits).every(([key, max]) => typeof value[key] === "string" &&
+                    Array.from(value[key]).length <= max) && value.title.trim().length > 0 &&
+                value.category.trim().length > 0 &&
+                times.every(key => value[key] === null || (typeof value[key] === "string" &&
+                    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value[key]) &&
+                    Number.isFinite(Date.parse(value[key])))) &&
+                (!value.search_start || !value.search_end || Date.parse(value.search_start) <= Date.parse(value.search_end)) &&
+                (value.result_count === null || (Number.isSafeInteger(value.result_count) && value.result_count >= 0)) &&
+                ["pending", "in_progress", "completed"].includes(value.status) &&
+                ["not_assessed", "no_matches", "benign", "suspicious", "malicious", "inconclusive", "visibility_gap", "not_applicable"].includes(value.disposition);
+        }
+        function openQuickInput() {
+            if (!active || !record || pending || quickConnection || quickReviewRequired ||
+                intelligenceUI.hasUnresolvedEdits() || workflowUI.hasUnresolvedEdits()) {
+                showError("Finish pending hunt changes first. If a save was unconfirmed, reopen the hunt and review activities.");
+                return;
+            }
+            if (typeof BroadcastChannel !== "function" || typeof window.crypto?.getRandomValues !== "function") {
+                showError("Input Window unavailable. Use New Activity in the main workspace.");
+                return;
+            }
+            const capability = Array.from(window.crypto.getRandomValues(new Uint8Array(16)),
+                byte => byte.toString(16).padStart(2, "0")).join("");
+            const channel = new BroadcastChannel("dfir-hunt-quick-" + capability);
+            const connection = {channel, identifier: record.hunt_id, generation, sequence: 0,
+                connected: false, saving: false, uncertain: false, lastContact: Date.now(), timer: null};
+            quickConnection = connection;
+            const current = () => quickConnection === connection && active &&
+                generation === connection.generation && record?.hunt_id === connection.identifier;
+            const reply = data => { if (current()) channel.postMessage(data); };
+            const failed = () => {
+                if (!current()) return;
+                pinnedInputUnavailable = true;
+                closeQuickInput();
+                showError("Pinned mode unavailable. Click Input Window again for a normal popup, or use New Activity.");
+            };
+            channel.addEventListener("message", async event => {
+                if (!current()) return;
+                const data = event.data;
+                if (!data || typeof data.type !== "string") return;
+                connection.lastContact = Date.now();
+                if (data.type === "hello") {
+                    connection.connected = true;
+                    reply({type: "ready", title: record.metadata.title, suggestions: suggestions()});
+                    return;
+                }
+                if (data.type === "closed") {
+                    if (connection.saving) quickReviewRequired = true;
+                    closeQuickInput();
+                    return;
+                }
+                if (!connection.connected) return;
+                if (data.type === "heartbeat") { reply({type: "heartbeat"}); return; }
+                if (data.type === "activity") {
+                    if (!connection.uncertain) await notifyActivity();
+                    return;
+                }
+                if (data.type !== "add" || !Number.isSafeInteger(data.sequence) ||
+                    data.sequence !== connection.sequence + 1) return;
+                connection.sequence = data.sequence;
+                const respond = (type, message) => reply({type, sequence: data.sequence, message});
+                if (connection.uncertain || connection.saving || pending || quickReviewRequired ||
+                    intelligenceUI.hasUnresolvedEdits() || workflowUI.hasUnresolvedEdits() ||
+                    !validQuickActivity(data.activity)) {
+                    respond("rejected", "Resolve pending edits or invalid fields. Your draft was retained.");
+                    return;
+                }
+                const before = record;
+                connection.saving = true;
+                const markUncertain = () => {
+                    connection.uncertain = true;
+                    quickReviewRequired = true;
+                    showError("Save not confirmed or hunt revision changed. Close Input Window and reopen the hunt before retrying.");
+                    respond("uncertain");
+                };
+                try {
+                    await execute(async valid => {
+                        try {
+                            const response = await request("/api/hunts/" + connection.identifier + "/activities", "POST",
+                                {revision: before.revision, activity: data.activity});
+                            if (!valid()) return;
+                            if (response.status === 401) { onUnauthorized(); return; }
+                            if ([400, 413, 429].includes(response.status)) {
+                                respond("rejected", "Activity rejected. Review the fields and try again.");
+                                return;
+                            }
+                            if (response.status !== 201) { markUncertain(); return; }
+                            const saved = validateRecord(await response.json(), connection.identifier);
+                            if (!valid()) return;
+                            if (saved.revision !== before.revision + 1 || saved.activities.length !== before.activities.length + 1) {
+                                markUncertain(); return;
+                            }
+                            record = saved;
+                            renderRecord();
+                            ui.status.textContent = "Hunt activity saved locally.";
+                            reply({type: "saved", sequence: data.sequence, suggestions: suggestions()});
+                        } catch { if (valid()) markUncertain(); }
+                    }, "Activity save could not be confirmed.");
+                } finally {
+                    connection.saving = false;
+                    quickControls();
+                }
+            });
+            connection.timer = setInterval(() => {
+                if (!current()) return;
+                if (Date.now() - connection.lastContact > (connection.connected ? 120000 : 30000)) {
+                    if (connection.saving) quickReviewRequired = true;
+                    closeQuickInput();
+                    showError("Input Window disconnected. Check browser popup settings.");
+                    return;
+                }
+                reply({type: "heartbeat"});
+            }, 3000);
+            try {
+                if (!pinnedInputUnavailable && typeof window.documentPictureInPicture?.requestWindow === "function") {
+                    window.documentPictureInPicture.requestWindow({width: 460, height: 720}).then(async pip => {
+                        if (!current()) { pip.close(); return; }
+                        connection.pinnedWindow = pip;
+                        const doc = pip.document;
+                        doc.title = "DFIR Timeline - Hunt Input Window";
+                        pip.addEventListener("pagehide", () => {
+                            connection.pinnedWindow = null;
+                            if (current()) {
+                                if (connection.saving) quickReviewRequired = true;
+                                closeQuickInput();
+                            }
+                        }, {once: true});
+                        const response = await fetch("/hunt-quick-input", {cache: "no-store", credentials: "omit", redirect: "error"});
+                        if (!response.ok) throw new Error("Input Window unavailable");
+                        const html = new DOMParser().parseFromString(await response.text(), "text/html");
+                        if (!current()) { pip.close(); return; }
+                        const policy = doc.createElement("meta");
+                        policy.httpEquiv = "Content-Security-Policy";
+                        policy.content = "default-src 'none'; script-src " + location.origin + "; style-src " + location.origin + "; img-src " + location.origin + "/assets/icon.png; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+                        doc.head.prepend(policy);
+                        const stylesheet = doc.createElement("link");
+                        stylesheet.rel = "stylesheet";
+                        stylesheet.href = location.origin + "/assets/style.css";
+                        doc.head.append(stylesheet);
+                        doc.body.className = "quick-input-window";
+                        const panel = html.querySelector("main");
+                        if (!panel) throw new Error("Input form unavailable");
+                        doc.body.replaceChildren(doc.importNode(panel, true));
+                        const script = doc.createElement("script");
+                        script.src = location.origin + "/assets/hunt-workflow.js";
+                        script.dataset.quickCapability = capability;
+                        script.addEventListener("error", failed, {once: true});
+                        doc.head.append(script);
+                    }).catch(failed);
+                } else {
+                    window.open("/hunt-quick-input#" + capability, "_blank", "popup,width=460,height=720,noopener,noreferrer");
+                }
+                quickControls();
+            } catch { failed(); }
+        }
+        quickOpen.addEventListener("click", openQuickInput);
+        quickClose.addEventListener("click", () => {
+            if (pending || quickConnection?.saving) return;
+            if (window.confirm("Close Input Window? Unsaved activity input will be lost.")) closeQuickInput();
+        });
+        window.addEventListener("pagehide", closeQuickInput);
 
         function showTab(name) {
             if (!Object.hasOwn(tabs, name)) return;
@@ -206,6 +420,7 @@
 
         function setPending(value) {
             pending = value;
+            quickControls();
 
             intelligenceUI.setPending(value);
             workflowUI.setPending(value);
@@ -233,6 +448,7 @@
         }
 
         function hasUnresolvedEdits() {
+            if (quickConnection) return true;
             if (intelligenceUI.hasUnresolvedEdits() ||
                 workflowUI.hasUnresolvedEdits()) {
                 return true;
@@ -331,6 +547,7 @@
 
             showTab(selectedTab);
 
+            quickControls();
             ui.status.textContent = "Hunt loaded.";
         }
 
@@ -528,6 +745,8 @@
         }
 
         function clearRecord() {
+            closeQuickInput();
+            quickReviewRequired = false;
             intelligenceUI.reset();
             workflowUI.reset();
 

@@ -1884,7 +1884,8 @@
 
                     return profileRequest(path, method, payload);
                 },
-                offerSessionRecovery
+                offerSessionRecovery,
+                notifyInvestigatorActivity
             );
         } catch {
             huntWorkspace = null;

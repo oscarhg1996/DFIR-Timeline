@@ -8,12 +8,16 @@ import (
 
 // Embed only explicitly approved frontend assets.
 //
-//go:embed web/index.html web/style.css web/app.js web/incidents.js web/storage.js web/timeline.js web/quick-input.html web/quick-input.js web/icon.png web/hunts.js web/hunt-intelligence.js web/hunt-intelligence-editor.js web/hunt-workflow.js
+//go:embed web/index.html web/style.css web/app.js web/incidents.js web/storage.js web/timeline.js web/quick-input.html web/quick-input.js web/icon.png web/hunts.js web/hunt-intelligence.js web/hunt-intelligence-editor.js web/hunt-workflow.js web/hunt-quick-input.html
 var webAssets embed.FS
 
 // registerWebRoutes registers the public application
 // shell and its static frontend resources.
 func registerWebRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(
+		"GET /hunt-quick-input",
+		embeddedAssetHandler("web/hunt-quick-input.html", "text/html; charset=utf-8"),
+	)
 	mux.HandleFunc(
 		"GET /assets/hunt-workflow.js",
 		embeddedAssetHandler(

@@ -82,6 +82,273 @@
         parent.append(node);
     }
 
+    let fieldSequence = 0;
+
+    function customOptions(defaults, property, record) {
+        return [...new Set([
+            ...defaults,
+            ...(record?.activities || [])
+                .map(item => item[property])
+                .filter(Boolean)
+        ])];
+    }
+
+    function field(form, name, label, kind, value, limit, choices, required) {
+        const wrapper = el("div", undefined, "form-field");
+
+        const id = "hunt-workflow-field-" + (++fieldSequence);
+        const heading = el("label", label);
+        heading.htmlFor = id;
+
+        let input;
+
+        if (kind === "select") {
+            input = el("select");
+
+            for (const [key, title] of Object.entries(choices)) {
+                const option = el("option", title);
+                option.value = key;
+                input.append(option);
+            }
+        } else if (kind === "textarea") {
+            input = el("textarea");
+            input.rows = name === "query" ? 8 : 4;
+            input.maxLength = limit;
+        } else {
+            input = el("input");
+            input.type = kind === "suggestions" ? "text" : kind;
+
+            if (kind === "text" || kind === "suggestions") {
+                input.maxLength = limit;
+                input.autocomplete = "off";
+            }
+
+            if (kind === "number") {
+                input.min = "0";
+                input.step = "1";
+            }
+
+            if (kind === "datetime-local") {
+                input.step = "0.001";
+            }
+        }
+
+        input.id = id;
+        input.name = name;
+        input.required = Boolean(required);
+        input.value = value ?? "";
+
+        wrapper.append(heading, input);
+
+        if (kind === "suggestions") {
+            const list = el("datalist");
+            list.id = id + "-options";
+
+            for (const choice of choices) {
+                const option = el("option");
+                option.value = choice;
+                list.append(option);
+            }
+
+            input.setAttribute("list", list.id);
+            wrapper.append(list);
+
+            wrapper.append(
+                el("small", "Select a suggestion or enter a custom value.", "muted")
+            );
+        }
+
+        form.append(wrapper);
+        return input;
+    }
+
+    function zonedInput(value, zone) {
+        if (!value) return "";
+        const date = new Date(value);
+        if (!Number.isFinite(date.getTime())) throw new Error("Invalid timestamp");
+        const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+            timeZone: zone, calendar: "gregory", numberingSystem: "latn",
+            year: "numeric", month: "2-digit", day: "2-digit",
+            hour: "2-digit", minute: "2-digit", second: "2-digit",
+            fractionalSecondDigits: 3, hourCycle: "h23"
+        }).formatToParts(date).map(part => [part.type, part.value]));
+        return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}`;
+    }
+
+    function wallToUTC(value, zone) {
+        if (!value) return null;
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(value)) {
+            throw new Error("Enter a valid date and time.");
+        }
+        const wall = new Date(value + "Z");
+        if (!Number.isFinite(wall.getTime())) throw new Error("Invalid date and time.");
+        const target = wall.toISOString().slice(0, -1);
+        const offsets = new Set();
+        // Sample both sides of possible DST transitions. Do not silently
+        // choose one occurrence of an ambiguous wall-clock time.
+        for (let hours = -48; hours <= 48; hours += 6) {
+            const sample = new Date(wall.getTime() + hours * 3600000);
+            offsets.add(Date.parse(zonedInput(sample, zone) + "Z") - sample.getTime());
+        }
+        const matches = [...offsets].map(offset => new Date(wall.getTime() - offset))
+            .filter(date => zonedInput(date, zone) === target);
+        if (matches.length !== 1) {
+            throw new Error(matches.length ?
+                "Ambiguous local time during a clock change. Use UTC to enter the exact instant." :
+                "That local time does not exist in the selected timezone. Choose a valid time or UTC.");
+        }
+        return matches[0].toISOString();
+    }
+
+    function buildActivityFields(fields, record, existing = null) {
+        const inputs = {};
+        const initialTimes = {};
+        let inputZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        function add(name, label, type, value, limit, choices, required) {
+            inputs[name] = field(fields, name, label, type, value, limit, choices, required);
+        }
+        const data = existing || {};
+
+        add("title", "Activity Title", "text", data.title, 250, null, true);
+
+        add(
+            "category", "Category", "suggestions",
+            data.category, 100,
+            customOptions(categories, "category", record), true
+        );
+
+        add(
+            "platform", "Platform", "suggestions",
+            data.platform, 250,
+            customOptions(platforms, "platform", record)
+        );
+
+        add(
+            "description", "Activity Objective", "textarea",
+            data.description, 20000
+        );
+
+        add(
+            "query_language", "Query Language", "suggestions",
+            data.query_language, 50,
+            customOptions(languages, "query_language", record)
+        );
+
+        add("query", "Hunting Query", "textarea", data.query, 100000);
+
+        const localZone = inputZone;
+        const zones = [...new Set([localZone, "UTC",
+            ...(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [
+                "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London", "Asia/Tokyo"
+            ])])];
+        const zoneChoices = Object.fromEntries(zones.map(zone => [zone,
+            zone === localZone ? "Local — " + zone : zone]));
+        add("input_timezone", "Input Timezone", "select", inputZone, 0, zoneChoices);
+        const zoneNotice = el("p", "Enter dates in the selected timezone. Saved timestamps are always UTC.", "muted");
+        zoneNotice.setAttribute("role", "status");
+        fields.append(zoneNotice);
+
+        for (const [name, label] of [
+            ["search_start", "Search Start"],
+            ["search_end", "Search End"],
+            ["executed_at", "Execution Time"]
+        ]) {
+            const original = data[name] || null;
+            add(name, label, "datetime-local", zonedInput(original, inputZone));
+            initialTimes[name] = {displayed: inputs[name].value, original};
+        }
+        inputs.input_timezone.addEventListener("change", () => {
+            const next = inputs.input_timezone.value;
+            try {
+                const converted = Object.fromEntries(Object.keys(initialTimes).map(name => {
+                    const current = inputs[name].value;
+                    const initial = initialTimes[name];
+                    const instant = current === initial.displayed ? initial.original : wallToUTC(current, inputZone);
+                    return [name, {instant, displayed: zonedInput(instant, next)}];
+                }));
+                for (const [name, entry] of Object.entries(converted)) {
+                    inputs[name].value = entry.displayed;
+                    initialTimes[name] = {displayed: inputs[name].value, original: entry.instant};
+                }
+                inputZone = next;
+                zoneNotice.textContent = "Showing " + next + ". Existing instants preserved; saved timestamps use UTC.";
+            } catch (error) {
+                inputs.input_timezone.value = inputZone;
+                zoneNotice.textContent = error.message;
+            }
+        });
+
+        add("result_count", "Result Count", "text", data.result_count ?? "", 16);
+        inputs.result_count.inputMode = "numeric";
+        inputs.result_count.pattern = "[0-9]*";
+        inputs.result_count.title = "Enter a nonnegative whole number or leave blank.";
+
+        fields.append(el(
+            "small",
+            "Leave blank if not measured. Enter 0 when no records matched.",
+            "muted"
+        ));
+
+        add(
+            "status", "Activity Status", "select",
+            data.status || "pending", 0, statuses
+        );
+
+        add(
+            "disposition", "Disposition", "select",
+            data.disposition || "not_assessed", 0, dispositions
+        );
+
+        add("findings", "Findings", "textarea", data.findings, 20000);
+        add("limitations", "Limitations", "textarea", data.limitations, 20000);
+        return {
+            inputs,
+            read(status) {
+                const payload = Object.fromEntries(Object.entries(inputs).map(
+                    ([name, input]) => [name, input.value]
+                ));
+                delete payload.input_timezone;
+                try {
+                    for (const name of Object.keys(initialTimes)) {
+                        const value = inputs[name].value;
+                        const original = initialTimes[name];
+                        payload[name] = value === original.displayed
+                            ? original.original : wallToUTC(value, inputZone);
+                    }
+                } catch (error) {
+                    status.textContent = error.message;
+                    return;
+                }
+
+                const count = inputs.result_count.value;
+
+                if (count === "") {
+                    payload.result_count = null;
+                } else {
+                    const numeric = Number(count);
+
+                    if (!/^[0-9]+$/.test(count) || !Number.isSafeInteger(numeric) || numeric < 0) {
+                        status.textContent = "Enter a valid nonnegative whole number.";
+                        return;
+                    }
+
+                    payload.result_count = numeric;
+                }
+
+                if (
+                    payload.search_start &&
+                    payload.search_end &&
+                    Date.parse(payload.search_start) >
+                        Date.parse(payload.search_end)
+                ) {
+                    status.textContent = "Search End must not precede Search Start.";
+                    return;
+                }
+                return payload;
+            }
+        };
+    }
+
     function createHuntWorkflow(options) {
         const overview = document.getElementById("hunt-overview-panel");
         const activities = document.getElementById("hunt-activities-panel");
@@ -95,7 +362,6 @@
         let record = null;
         let editing = null;
         let pending = false;
-        let fieldSequence = 0;
 
         const notice = el("p", "", "muted");
         notice.setAttribute("role", "status");
@@ -605,122 +871,6 @@
             ["recommendations", "Recommendations", "textarea", 20000]
         ];
 
-        function customOptions(defaults, property) {
-            return [...new Set([
-                ...defaults,
-                ...(record?.activities || [])
-                    .map(item => item[property])
-                    .filter(Boolean)
-            ])];
-        }
-
-        function field(form, name, label, kind, value, limit, choices, required) {
-            const wrapper = el("div", undefined, "form-field");
-
-            const id = "hunt-workflow-field-" + (++fieldSequence);
-            const heading = el("label", label);
-            heading.htmlFor = id;
-
-            let input;
-
-            if (kind === "select") {
-                input = el("select");
-
-                for (const [key, title] of Object.entries(choices)) {
-                    const option = el("option", title);
-                    option.value = key;
-                    input.append(option);
-                }
-            } else if (kind === "textarea") {
-                input = el("textarea");
-                input.rows = name === "query" ? 8 : 4;
-                input.maxLength = limit;
-            } else {
-                input = el("input");
-                input.type = kind === "suggestions" ? "text" : kind;
-
-                if (kind === "text" || kind === "suggestions") {
-                    input.maxLength = limit;
-                    input.autocomplete = "off";
-                }
-
-                if (kind === "number") {
-                    input.min = "0";
-                    input.step = "1";
-                }
-
-                if (kind === "datetime-local") {
-                    input.step = "0.001";
-                }
-            }
-
-            input.id = id;
-            input.name = name;
-            input.required = Boolean(required);
-            input.value = value ?? "";
-
-            wrapper.append(heading, input);
-
-            if (kind === "suggestions") {
-                const list = el("datalist");
-                list.id = id + "-options";
-
-                for (const choice of choices) {
-                    const option = el("option");
-                    option.value = choice;
-                    list.append(option);
-                }
-
-                input.setAttribute("list", list.id);
-                wrapper.append(list);
-
-                wrapper.append(
-                    el("small", "Select a suggestion or enter a custom value.", "muted")
-                );
-            }
-
-            form.append(wrapper);
-            return input;
-        }
-
-        function zonedInput(value, zone) {
-            if (!value) return "";
-            const date = new Date(value);
-            if (!Number.isFinite(date.getTime())) throw new Error("Invalid timestamp");
-            const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
-                timeZone: zone, calendar: "gregory", numberingSystem: "latn",
-                year: "numeric", month: "2-digit", day: "2-digit",
-                hour: "2-digit", minute: "2-digit", second: "2-digit",
-                fractionalSecondDigits: 3, hourCycle: "h23"
-            }).formatToParts(date).map(part => [part.type, part.value]));
-            return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}`;
-        }
-
-        function wallToUTC(value, zone) {
-            if (!value) return null;
-            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(value)) {
-                throw new Error("Enter a valid date and time.");
-            }
-            const wall = new Date(value + "Z");
-            if (!Number.isFinite(wall.getTime())) throw new Error("Invalid date and time.");
-            const target = wall.toISOString().slice(0, -1);
-            const offsets = new Set();
-            // Sample both sides of possible DST transitions. Do not silently
-            // choose one occurrence of an ambiguous wall-clock time.
-            for (let hours = -48; hours <= 48; hours += 6) {
-                const sample = new Date(wall.getTime() + hours * 3600000);
-                offsets.add(Date.parse(zonedInput(sample, zone) + "Z") - sample.getTime());
-            }
-            const matches = [...offsets].map(offset => new Date(wall.getTime() - offset))
-                .filter(date => zonedInput(date, zone) === target);
-            if (matches.length !== 1) {
-                throw new Error(matches.length ?
-                    "Ambiguous local time during a clock change. Use UTC to enter the exact instant." :
-                    "That local time does not exist in the selected timezone. Choose a valid time or UTC.");
-            }
-            return matches[0].toISOString();
-        }
-
         function closeEditor() {
             editing = null;
 
@@ -769,8 +919,7 @@
                 );
             }
 
-            const initialTimes = {};
-            let inputZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+            let activityForm = null;
 
             if (kind === "metadata") {
                 const data = record.metadata;
@@ -787,100 +936,7 @@
                     add(name, label, type, record.assessment[name], limit);
                 }
             } else {
-                const data = existing || {};
-
-                add("title", "Activity Title", "text", data.title, 250, null, true);
-
-                add(
-                    "category", "Category", "suggestions",
-                    data.category, 100,
-                    customOptions(categories, "category"), true
-                );
-
-                add(
-                    "platform", "Platform", "suggestions",
-                    data.platform, 250,
-                    customOptions(platforms, "platform")
-                );
-
-                add(
-                    "description", "Activity Objective", "textarea",
-                    data.description, 20000
-                );
-
-                add(
-                    "query_language", "Query Language", "suggestions",
-                    data.query_language, 50,
-                    customOptions(languages, "query_language")
-                );
-
-                add("query", "Hunting Query", "textarea", data.query, 100000);
-
-                const localZone = inputZone;
-                const zones = [...new Set([localZone, "UTC",
-                    ...(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [
-                        "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London", "Asia/Tokyo"
-                    ])])];
-                const zoneChoices = Object.fromEntries(zones.map(zone => [zone,
-                    zone === localZone ? "Local — " + zone : zone]));
-                add("input_timezone", "Input Timezone", "select", inputZone, 0, zoneChoices);
-                const zoneNotice = el("p", "Enter dates in the selected timezone. Saved timestamps are always UTC.", "muted");
-                zoneNotice.setAttribute("role", "status");
-                fields.append(zoneNotice);
-
-                for (const [name, label] of [
-                    ["search_start", "Search Start"],
-                    ["search_end", "Search End"],
-                    ["executed_at", "Execution Time"]
-                ]) {
-                    const original = data[name] || null;
-                    add(name, label, "datetime-local", zonedInput(original, inputZone));
-                    initialTimes[name] = {displayed: inputs[name].value, original};
-                }
-                inputs.input_timezone.addEventListener("change", () => {
-                    const next = inputs.input_timezone.value;
-                    try {
-                        const converted = Object.fromEntries(Object.keys(initialTimes).map(name => {
-                            const current = inputs[name].value;
-                            const initial = initialTimes[name];
-                            const instant = current === initial.displayed ? initial.original : wallToUTC(current, inputZone);
-                            return [name, {instant, displayed: zonedInput(instant, next)}];
-                        }));
-                        for (const [name, entry] of Object.entries(converted)) {
-                            inputs[name].value = entry.displayed;
-                            initialTimes[name] = {displayed: inputs[name].value, original: entry.instant};
-                        }
-                        inputZone = next;
-                        zoneNotice.textContent = "Showing " + next + ". Existing instants preserved; saved timestamps use UTC.";
-                    } catch (error) {
-                        inputs.input_timezone.value = inputZone;
-                        zoneNotice.textContent = error.message;
-                    }
-                });
-
-                add("result_count", "Result Count", "text", data.result_count ?? "", 16);
-                inputs.result_count.inputMode = "numeric";
-                inputs.result_count.pattern = "[0-9]*";
-                inputs.result_count.title = "Enter a nonnegative whole number or leave blank.";
-
-                fields.append(el(
-                    "small",
-                    "Leave blank if not measured. Enter 0 when no records matched.",
-                    "muted"
-                ));
-
-                add(
-                    "status", "Activity Status", "select",
-                    data.status || "pending", 0, statuses
-                );
-
-                add(
-                    "disposition", "Disposition", "select",
-                    data.disposition || "not_assessed", 0, dispositions
-                );
-
-                add("findings", "Findings", "textarea", data.findings, 20000);
-                add("limitations", "Limitations", "textarea", data.limitations, 20000);
+                activityForm = buildActivityFields(fields, record, existing);
             }
 
             const status = el("p", "", "muted");
@@ -933,51 +989,11 @@
                     return;
                 }
 
-                const payload = Object.fromEntries(
-                    Object.entries(inputs).map(
+                const payload = activityForm ? activityForm.read(status) :
+                    Object.fromEntries(Object.entries(inputs).map(
                         ([name, input]) => [name, input.value]
-                    )
-                );
-
-                if (kind === "activity") {
-                    delete payload.input_timezone;
-                    try {
-                        for (const name of Object.keys(initialTimes)) {
-                            const value = inputs[name].value;
-                            const original = initialTimes[name];
-                            payload[name] = value === original.displayed
-                                ? original.original : wallToUTC(value, inputZone);
-                        }
-                    } catch (error) {
-                        status.textContent = error.message;
-                        return;
-                    }
-
-                    const count = inputs.result_count.value;
-
-                    if (count === "") {
-                        payload.result_count = null;
-                    } else {
-                        const numeric = Number(count);
-
-                        if (!/^[0-9]+$/.test(count) || !Number.isSafeInteger(numeric) || numeric < 0) {
-                            status.textContent = "Enter a valid nonnegative whole number.";
-                            return;
-                        }
-
-                        payload.result_count = numeric;
-                    }
-
-                    if (
-                        payload.search_start &&
-                        payload.search_end &&
-                        Date.parse(payload.search_start) >
-                            Date.parse(payload.search_end)
-                    ) {
-                        status.textContent = "Search End must not precede Search Start.";
-                        return;
-                    }
-                }
+                    ));
+                if (!payload) return;
 
                 const base = "/api/hunts/" + editing.identifier;
 
@@ -1040,7 +1056,7 @@
                 block: "start"
             });
 
-            Object.values(inputs)[0]?.focus();
+            Object.values(activityForm?.inputs || inputs)[0]?.focus();
         }
 
         async function copyQuery(query) {
@@ -1806,5 +1822,148 @@
         });
     }
 
+    function startQuickHuntInput() {
+        const host = document.getElementById("hunt-quick-form-host");
+        if (!host) return;
+        const title = document.getElementById("hunt-quick-title");
+        const status = document.getElementById("hunt-quick-status");
+        const pinnedCapability = document.currentScript?.dataset?.quickCapability;
+        const pinned = typeof pinnedCapability === "string" &&
+            window.matchMedia?.("(display-mode: picture-in-picture)").matches === true;
+        const capability = pinned ? pinnedCapability : location.hash.slice(1);
+        if (pinned) delete document.currentScript.dataset.quickCapability;
+        else history.replaceState(null, "", location.pathname);
+        if (!/^[a-f0-9]{32}$/.test(capability) ||
+            typeof BroadcastChannel !== "function" || (!pinned && window.opener !== null)) {
+            status.textContent = "Open Input Window from Threat Hunting.";
+            return;
+        }
+        const channel = new BroadcastChannel("dfir-hunt-quick-" + capability);
+        let connected = false, pending = false, dirty = false;
+        let uncertain = false, terminated = false, sequence = 0;
+        let lastContact = Date.now(), lastActivity = 0, sentAt = 0;
+        let timer, fields, form, activityForm, suggestions = [];
+
+        function controls() {
+            if (fields) fields.disabled = !connected || pending || uncertain || terminated;
+        }
+        function build(zone) {
+            host.replaceChildren();
+            form = el("form", undefined, "hunt-panel");
+            form.autocomplete = "off";
+            fields = el("fieldset", undefined, "hunt-editor-fields");
+            activityForm = buildActivityFields(fields, {activities: suggestions});
+            if (zone && [...activityForm.inputs.input_timezone.options].some(o => o.value === zone)) {
+                activityForm.inputs.input_timezone.value = zone;
+                activityForm.inputs.input_timezone.dispatchEvent(new Event("change"));
+            }
+            const save = el("button", "Save Activity", "primary-button");
+            save.type = "submit";
+            fields.append(save);
+            form.append(fields);
+            host.append(form);
+            form.addEventListener("input", () => { dirty = true; });
+            form.addEventListener("change", () => { dirty = true; });
+            form.addEventListener("submit", event => {
+                event.preventDefault();
+                if (!connected || pending || uncertain || terminated) return;
+                const activity = activityForm.read(status);
+                if (!activity) return;
+                const next = sequence + 1;
+                pending = true;
+                sentAt = Date.now();
+                controls();
+                status.textContent = "Saving activity...";
+                try {
+                    channel.postMessage({type: "add", sequence: next, activity});
+                    sequence = next;
+                } catch {
+                    pending = false;
+                    controls();
+                    status.textContent = "Unable to transmit activity. Draft retained.";
+                }
+            });
+            controls();
+        }
+        function terminate(message, closeWindow = true) {
+            if (terminated) return;
+            terminated = true;
+            connected = pending = dirty = false;
+            controls();
+            host.replaceChildren();
+            form = fields = activityForm = null;
+            suggestions = [];
+            title.textContent = "";
+            status.textContent = message;
+            clearInterval(timer);
+            try { channel.postMessage({type: "closed"}); }
+            finally { channel.close(); }
+            if (closeWindow) window.close();
+        }
+        channel.addEventListener("message", event => {
+            const data = event.data;
+            if (terminated || !data || typeof data.type !== "string") return;
+            lastContact = Date.now();
+            if (data.type === "close") {
+                terminate("Hunt session closed.");
+            } else if (data.type === "ready" && !connected) {
+                if (typeof data.title !== "string" || !Array.isArray(data.suggestions)) return;
+                connected = true;
+                suggestions = data.suggestions;
+                title.textContent = "Hunt: " + data.title;
+                build();
+                status.textContent = "Ready to capture activities.";
+            } else if (pending && data.sequence === sequence) {
+                if (!["saved", "rejected", "uncertain"].includes(data.type)) return;
+                pending = false;
+                if (data.type === "saved") {
+                    const zone = activityForm.inputs.input_timezone.value;
+                    if (Array.isArray(data.suggestions)) suggestions = data.suggestions;
+                    build(zone);
+                    dirty = false;
+                    status.textContent = "Activity saved locally.";
+                    activityForm.inputs.title.focus();
+                } else if (data.type === "uncertain") {
+                    uncertain = true;
+                    status.textContent = "Save not confirmed. Review the saved hunt before retrying.";
+                } else {
+                    status.textContent = data.message || "Activity was not saved. Draft retained.";
+                }
+                controls();
+            }
+        });
+        for (const name of ["pointerdown", "keydown", "input", "wheel"]) {
+            document.addEventListener(name, event => {
+                if (!connected || terminated || uncertain || event.isTrusted !== true ||
+                    document.visibilityState !== "visible" || Date.now() - lastActivity < 60000) return;
+                lastActivity = Date.now();
+                channel.postMessage({type: "activity"});
+            }, {capture: true, passive: true});
+        }
+        window.addEventListener("beforeunload", event => {
+            if (!terminated && (dirty || pending)) {
+                event.preventDefault();
+                event.returnValue = "";
+            }
+        });
+        window.addEventListener("pagehide", () => terminate("Input Window closed.", false));
+        timer = setInterval(() => {
+            if (terminated) return;
+            if (pending && Date.now() - sentAt > 30000) {
+                pending = false;
+                uncertain = true;
+                controls();
+                status.textContent = "Save not confirmed. Review the main hunt before retrying.";
+            }
+            if (Date.now() - lastContact > (connected ? 120000 : 30000)) {
+                terminate("Main application connection lost.");
+                return;
+            }
+            channel.postMessage({type: connected ? "heartbeat" : "hello"});
+        }, 3000);
+        channel.postMessage({type: "hello"});
+    }
+
     window.createHuntWorkflow = createHuntWorkflow;
+    startQuickHuntInput();
 })();
