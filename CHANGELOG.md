@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.11.2
+
+### Fixed
+
+- Restored category, platform and query language suggestions in the floating Threat Hunting Quick Input window.
+- Replaced native suggestion popups with inline menus for Quick Hunt Input.
+- Corrected dark-theme styling for timezone, activity status and disposition controls.
+
+### Improved
+
+- Organized Quick Hunt Input into four collapsible sections: Activity Details, Hunting Query, Time & Search Range, and Results & Assessment.
+- Preserved entered values when sections are collapsed.
+- Kept required activity fields accessible by default.
+- Preserved predefined suggestions and custom value entry.
+
+### Validation
+
+- Added six automated regression tests for inline suggestions and collapsible sections.
+- All 404 frontend tests passed.
+- All 14 Go package regression suites passed.
+- All 12 targeted Windows functional validation checks passed.
+- Go static analysis passed.
+
+### Compatibility
+
+- Regular Threat Hunting Activity Input remains unchanged.
+- Incident Response functionality remains unchanged.
+- No changes to backend APIs or storage schemas.
+- No changes to the threat intelligence import schema or AI skill.
+
 ## v0.11.1
 
 ### Improved
@@ -187,7 +217,7 @@ the Keep a Changelog format.
 
 ## [Unreleased]
 
-Future enhancements will be evaluated after v0.11.1.
+Future enhancements will be evaluated after v0.11.2.
 
 ## [0.7.0] - PDF Timeline Export
 

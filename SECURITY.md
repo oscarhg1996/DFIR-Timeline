@@ -2,7 +2,7 @@
 
 ## Project Status
 
-DFIR-Timeline v0.11.1 is an early-access release with internal functional and security validation. It has not undergone independent security assessment or enterprise production certification.
+DFIR-Timeline v0.11.2 is an early-access release with internal functional and security validation. It has not undergone independent security assessment or enterprise production certification.
 
 ## Security Principles
 
@@ -20,7 +20,7 @@ DFIR-Timeline is designed around the following principles:
 
 ## Supported Versions
 
-Version 0.11.1 is the current early-access release. No enterprise production support or security update SLA is provided.
+Version 0.11.2 is the current early-access release. No enterprise production support or security update SLA is provided.
 
 Security findings will be evaluated against the current release. Previous development milestones are not maintained.
 
