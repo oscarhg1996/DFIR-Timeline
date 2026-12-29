@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.11.1
+
+### Improved
+
+- Added a floating Threat Hunting activity input window consistent with the Incident Response workflow.
+- Reused browser Picture-in-Picture support for always-on-top activity capture.
+- Added a standard popup fallback for unsupported browsers.
+- Shared activity input fields, timezone conversion and numeric result validation.
+- Added automatic workspace synchronization after confirmed activity saves.
+- Preserved active hunt binding, draft retention and session termination protections.
+
+### Compatibility
+
+- No changes to the hunt storage schema.
+- No changes to the threat intelligence import schema or external AI skill.
+- Existing Incident Response Quick Input remains unchanged.
+- Evidence attachments remain managed through saved hunting activities.
+
 ## v0.11.0
 
 Released as an Early Access update.
@@ -169,7 +187,7 @@ the Keep a Changelog format.
 
 ## [Unreleased]
 
-Future enhancements will be evaluated after v0.11.0.
+Future enhancements will be evaluated after v0.11.1.
 
 ## [0.7.0] - PDF Timeline Export
 

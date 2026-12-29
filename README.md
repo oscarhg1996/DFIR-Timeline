@@ -8,7 +8,17 @@ chronological event reconstruction and executive-level incident presentations.
 
 ## Project Status
 
-**Current release: v0.11.0 - Early Access**
+**Current release: v0.11.1 - Early Access**
+
+### New in v0.11.1: Threat Hunting Quick Input
+
+- Floating activity input window consistent with Incident Response.
+- Always-on-top input in supported browsers.
+- Standard popup fallback when pinned mode is unavailable.
+- Shared activity fields and validation.
+- Automatic workspace updates after confirmed saves.
+- Active hunt binding, draft protection and session cleanup.
+- Existing activity editing and evidence management remain available.
 
 ### New in v0.11.0: Threat Hunting
 
@@ -262,6 +272,7 @@ and [Security Policy](SECURITY.md) for validation scope and limitations.
 - v0.7.0 - Executive reporting and PDF export.
 - v0.8.0 - Security hardening and validation.
 - v0.9.0 - Pinned Input Window and branding.
+- v0.11.1 - Floating Threat Hunting Quick Input and workflow consistency improvements.
 - v0.11.0 - Threat Hunting workspace, intelligence management, evidence, reporting and historical recovery.
 - v0.10.0 - Diagnostics, macOS compatibility and early-access distribution.
 
