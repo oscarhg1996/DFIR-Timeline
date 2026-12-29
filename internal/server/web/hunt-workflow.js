@@ -93,7 +93,112 @@
         ])];
     }
 
-    function field(form, name, label, kind, value, limit, choices, required) {
+    function inlineSuggestions(wrapper, input, choices, label) {
+        const toggle = el(
+            "button", "Show suggestions",
+            "secondary-button"
+        );
+
+        toggle.type = "button";
+        toggle.setAttribute("aria-label", "Show " + label + " suggestions");
+        toggle.setAttribute("aria-expanded", "false");
+
+        const menu = el("div", undefined, "hunt-inline-suggestions");
+        menu.id = input.id + "-inline-options";
+        menu.hidden = true;
+        menu.setAttribute("role", "group");
+        menu.setAttribute("aria-label", label + " suggestions");
+
+        toggle.setAttribute("aria-controls", menu.id);
+
+        const values = [...new Set(choices.map(String))];
+
+        function close() {
+            menu.hidden = true;
+            toggle.setAttribute("aria-expanded", "false");
+            toggle.textContent = "Show suggestions";
+        }
+
+        function render(filter = "") {
+            menu.replaceChildren();
+
+            const matches = values.filter(value =>
+                value.toLowerCase().includes(filter.toLowerCase())
+            );
+
+            for (const value of matches) {
+                const option = el(
+                    "button", value,
+                    "secondary-button"
+                );
+
+                option.type = "button";
+
+                option.addEventListener("click", () => {
+                    if (input.matches(":disabled")) return;
+
+                    input.value = value;
+
+                    input.dispatchEvent(
+                        new Event("input", {bubbles: true})
+                    );
+
+                    input.dispatchEvent(
+                        new Event("change", {bubbles: true})
+                    );
+
+                    close();
+                    input.focus();
+                });
+
+                menu.append(option);
+            }
+
+            if (!matches.length) {
+                menu.append(el(
+                    "small",
+                    "No matching suggestions. Custom values are allowed.",
+                    "muted"
+                ));
+            }
+        }
+
+        function open(filter = "") {
+            if (input.matches(":disabled")) return;
+
+            render(filter);
+            menu.hidden = false;
+            toggle.setAttribute("aria-expanded", "true");
+            toggle.textContent = "Hide suggestions";
+        }
+
+        toggle.addEventListener("click", () => {
+            if (menu.hidden) open();
+            else close();
+        });
+
+        input.addEventListener("click", () => open());
+
+        input.addEventListener("input", () => {
+            if (!menu.hidden) render(input.value);
+        });
+
+        wrapper.addEventListener("keydown", event => {
+            if (event.key === "Escape" && !menu.hidden) {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+                input.focus();
+            }
+        });
+
+        wrapper.addEventListener("focusout", event => {
+            if (!wrapper.contains(event.relatedTarget)) close();
+        });
+
+        wrapper.append(toggle, menu);
+    }
+    function field(form, name, label, kind, value, limit, choices, required, inline = false) {
         const wrapper = el("div", undefined, "form-field");
 
         const id = "hunt-workflow-field-" + (++fieldSequence);
@@ -140,7 +245,13 @@
 
         wrapper.append(heading, input);
 
-        if (kind === "suggestions") {
+        if (kind === "suggestions" && inline) {
+            inlineSuggestions(wrapper, input, choices, label);
+
+            wrapper.append(
+                el("small", "Select a suggestion or enter a custom value.", "muted")
+            );
+        } else if (kind === "suggestions") {
             const list = el("datalist");
             list.id = id + "-options";
 
@@ -200,12 +311,12 @@
         return matches[0].toISOString();
     }
 
-    function buildActivityFields(fields, record, existing = null) {
+    function buildActivityFields(fields, record, existing = null, inline = false) {
         const inputs = {};
         const initialTimes = {};
         let inputZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         function add(name, label, type, value, limit, choices, required) {
-            inputs[name] = field(fields, name, label, type, value, limit, choices, required);
+            inputs[name] = field(fields, name, label, type, value, limit, choices, required, inline);
         }
         const data = existing || {};
 
@@ -1852,7 +1963,49 @@
             form = el("form", undefined, "hunt-panel");
             form.autocomplete = "off";
             fields = el("fieldset", undefined, "hunt-editor-fields");
-            activityForm = buildActivityFields(fields, {activities: suggestions});
+            activityForm = buildActivityFields(fields, {activities: suggestions}, null, true);
+
+            const groups = [
+                ["Activity Details", "title", true],
+                ["Hunting Query", "query_language", false],
+                ["Time & Search Range", "input_timezone", false],
+                ["Results & Assessment", "result_count", false]
+            ];
+
+            const originalFields = Array.from(fields.children);
+
+            const sections = groups.map(([label, first, expanded]) => {
+                const section = el("details", undefined, "hunt-quick-section");
+                section.open = expanded;
+
+                section.append(el("summary", label));
+
+                return {
+                    section,
+                    start: activityForm.inputs[first].parentElement
+                };
+            });
+
+            let currentSection = null;
+
+            for (const node of originalFields) {
+                const next = sections.find(group => group.start === node);
+
+                if (next) {
+                    currentSection = next.section;
+                    fields.append(currentSection);
+                }
+
+                if (currentSection) {
+                    currentSection.append(node);
+                }
+            }
+
+            fields.addEventListener("invalid", event => {
+                const section = event.target.closest("details");
+
+                if (section) section.open = true;
+            }, true);
             if (zone && [...activityForm.inputs.input_timezone.options].some(o => o.value === zone)) {
                 activityForm.inputs.input_timezone.value = zone;
                 activityForm.inputs.input_timezone.dispatchEvent(new Event("change"));

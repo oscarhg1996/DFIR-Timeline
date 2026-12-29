@@ -8,22 +8,105 @@ const source = fs.readFileSync(path.join(__dirname, "../../internal/server/web/h
 const parentSource = fs.readFileSync(path.join(__dirname, "../../internal/server/web/hunts.js"), "utf8");
 class Node {
     constructor(tag = "div") {
-        this.tagName = tag.toUpperCase(); this.children = []; this.listeners = {};
-        this.value = ""; this.textContent = ""; this.dataset = {}; this.hidden = false;
+        this.tagName = tag.toUpperCase();
+        this.children = [];
+        this.listeners = {};
+        this.attributes = {};
+        this.parentElement = null;
+        this.value = "";
+        this.textContent = "";
+        this.dataset = {};
+        this.hidden = false;
+        this.open = false;
+        this.disabled = false;
         this.classList = {toggle(){}};
     }
-    append(...nodes) { this.children.push(...nodes); }
-    prepend(...nodes) { this.children.unshift(...nodes); }
-    replaceChildren(...nodes) { this.children = nodes; }
-    setAttribute() {}
-    addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); }
-    async dispatchEvent(event) {
-        for (const fn of this.listeners[event.type] || []) await fn(event);
+
+    detach(node) {
+        if (node.parentElement) {
+            const siblings = node.parentElement.children;
+            const index = siblings.indexOf(node);
+            if (index >= 0) siblings.splice(index, 1);
+        }
+        node.parentElement = null;
     }
-    focus() {} reset() {} scrollIntoView() {}
+
+    append(...nodes) {
+        for (const node of nodes) {
+            this.detach(node);
+            node.parentElement = this;
+            this.children.push(node);
+        }
+    }
+
+    prepend(...nodes) {
+        for (const node of nodes) {
+            this.detach(node);
+            node.parentElement = this;
+        }
+        this.children.unshift(...nodes);
+    }
+
+    replaceChildren(...nodes) {
+        for (const child of this.children) {
+            child.parentElement = null;
+        }
+        this.children = [];
+        this.append(...nodes);
+    }
+
+    setAttribute(name, value) {
+        this.attributes[name] = String(value);
+    }
+
+    getAttribute(name) {
+        return this.attributes[name] ?? null;
+    }
+
+    contains(node) {
+        return node === this ||
+            this.children.some(child => child.contains(node));
+    }
+
+    matches(selector) {
+        if (selector === ":disabled") {
+            return this.disabled ||
+                Boolean(this.parentElement?.closest("fieldset")?.disabled);
+        }
+        return this.tagName.toLowerCase() === selector.toLowerCase();
+    }
+
+    closest(selector) {
+        for (let node = this; node; node = node.parentElement) {
+            if (node.matches(selector)) return node;
+        }
+        return null;
+    }
+
+    addEventListener(name, fn) {
+        (this.listeners[name] ||= []).push(fn);
+    }
+
+    async dispatchEvent(event) {
+        event.target ||= this;
+        event.currentTarget = this;
+
+        for (const fn of this.listeners[event.type] || []) {
+            await fn(event);
+        }
+
+        if (event.bubbles && this.parentElement) {
+            await this.parentElement.dispatchEvent(event);
+        }
+    }
+
+    focus() {}
+    reset() {}
+    scrollIntoView() {}
     querySelectorAll() { return []; }
     get options() { return this.children; }
 }
+
 function walk(node) { return [node, ...node.children.flatMap(walk)]; }
 function harness({parent = false, capability = "a".repeat(32), opener = null} = {}) {
     const elements = new Map(); const channels = []; const windowEvents = {};
@@ -43,7 +126,7 @@ function harness({parent = false, capability = "a".repeat(32), opener = null} = 
     const document = {getElementById: get, createElement: tag => new Node(tag),
         currentScript: {dataset:{}}, visibilityState: "visible", addEventListener(){}};
     const context = vm.createContext({window, document, BroadcastChannel: Channel, location: {hash:"#"+capability, pathname:"/hunt-quick-input"}, history:{replaceState(){}},
-        setInterval: () => 1, clearInterval(){}, Event: class {constructor(type){this.type=type;}}, console});
+        setInterval: () => 1, clearInterval(){}, Event: class {constructor(type, options = {}){this.type=type;Object.assign(this, options);}}, console});
     vm.runInContext(parent ? parentSource : source, context);
     return {window, elements, channels, windowEvents, get, context};
 }
@@ -162,4 +245,170 @@ test("child clears sensitive input on pagehide",async()=>{
     assert.equal(h.host.children.length,0);
     assert.equal(h.channel.closed,true);
     assert.equal(h.get("hunt-quick-title").textContent,"");
+});
+
+
+test("quick input renders inline suggestions without native datalist", async () => {
+    const h = child();
+
+    for (const name of ["category", "platform", "query_language"]) {
+        const input = h.field(name);
+        const wrapper = input.parentElement;
+        const menu = wrapper.children.find(
+            n => n.className === "hunt-inline-suggestions"
+        );
+
+        assert.ok(menu, name + " has inline suggestions");
+        assert.equal(input.getAttribute("list"), null);
+        assert.equal(menu.hidden, true);
+
+        await input.dispatchEvent({type:"click"});
+
+        assert.equal(menu.hidden, false);
+        assert.ok(menu.children.length > 0);
+    }
+});
+
+test("inline suggestion selection reaches saved activity", async () => {
+    const h = child();
+
+    for (const [name, value] of [
+        ["category", "Identity"],
+        ["platform", "Microsoft Sentinel"],
+        ["query_language", "KQL"]
+    ]) {
+        const input = h.field(name);
+
+        await input.dispatchEvent({type:"click"});
+
+        const menu = input.parentElement.children.find(
+            n => n.className === "hunt-inline-suggestions"
+        );
+
+        const option = menu.children.find(
+            n => n.textContent === value
+        );
+
+        assert.ok(option);
+        await option.dispatchEvent({type:"click"});
+
+        assert.equal(input.value, value);
+        assert.equal(menu.hidden, true);
+    }
+
+    await h.submit();
+
+    const saved = h.channel.sent.at(-1).activity;
+
+    assert.equal(saved.category, "Identity");
+    assert.equal(saved.platform, "Microsoft Sentinel");
+    assert.equal(saved.query_language, "KQL");
+});
+
+test("inline suggestions filter while allowing custom values", async () => {
+    const h = child();
+    const input = h.field("platform");
+
+    await input.dispatchEvent({type:"click"});
+
+    const menu = input.parentElement.children.find(
+        n => n.className === "hunt-inline-suggestions"
+    );
+
+    input.value = "Sentinel";
+    await input.dispatchEvent({type:"input", bubbles:true});
+
+    assert.equal(menu.children.length, 1);
+    assert.equal(menu.children[0].textContent, "Microsoft Sentinel");
+
+    input.value = "Custom Investigation Platform";
+    await input.dispatchEvent({type:"input", bubbles:true});
+
+    assert.equal(input.value, "Custom Investigation Platform");
+
+    await h.submit();
+
+    assert.equal(
+        h.channel.sent.at(-1).activity.platform,
+        "Custom Investigation Platform"
+    );
+});
+
+test("inline suggestions cannot change disabled pending activity", async () => {
+    const h = child();
+    const input = h.field("category");
+
+    await input.dispatchEvent({type:"click"});
+
+    const menu = input.parentElement.children.find(
+        n => n.className === "hunt-inline-suggestions"
+    );
+
+    const option = menu.children.find(n => n.textContent === "Identity");
+
+    await h.submit();
+    await option.dispatchEvent({type:"click"});
+
+    assert.equal(input.value, "Network");
+});
+
+test("quick input groups all fields into four collapsible sections", () => {
+    const h = child();
+
+    const sections = walk(h.host).filter(
+        n => n.className === "hunt-quick-section"
+    );
+
+    assert.equal(sections.length, 4);
+
+    assert.deepEqual(
+        sections.map(n => n.children[0].textContent),
+        [
+            "Activity Details",
+            "Hunting Query",
+            "Time & Search Range",
+            "Results & Assessment"
+        ]
+    );
+
+    assert.deepEqual(
+        sections.map(n => n.open),
+        [true, false, false, false]
+    );
+
+    assert.equal(h.field("title").closest("details"), sections[0]);
+    assert.equal(h.field("query").closest("details"), sections[1]);
+    assert.equal(h.field("input_timezone").closest("details"), sections[2]);
+    assert.equal(h.field("findings").closest("details"), sections[3]);
+
+    const save = walk(h.host).find(
+        n => n.tagName === "BUTTON" &&
+            n.textContent === "Save Activity"
+    );
+
+    assert.ok(save);
+    assert.equal(save.closest("details"), null);
+});
+
+test("collapsed sections retain activity values during submission", async () => {
+    const h = child();
+
+    h.field("query_language").value = "KQL";
+    h.field("query").value = "DeviceProcessEvents";
+    h.field("findings").value = "No suspicious activity observed.";
+    h.field("result_count").value = "0";
+
+    const section = h.field("query").closest("details");
+
+    section.open = true;
+    section.open = false;
+
+    await h.submit();
+
+    const saved = h.channel.sent.at(-1).activity;
+
+    assert.equal(saved.query_language, "KQL");
+    assert.equal(saved.query, "DeviceProcessEvents");
+    assert.equal(saved.findings, "No suspicious activity observed.");
+    assert.equal(saved.result_count, 0);
 });
